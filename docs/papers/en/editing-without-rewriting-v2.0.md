@@ -75,7 +75,7 @@ technology — DFlash 2, over the Blackwell architecture — could bring to JSON
 predictable, structured output is exactly what this kind of acceleration drafts best. jsoncore
 does not implement DFlash 2 — it is the tool layer; DFlash 2 is an NVIDIA speculative decoding
 technology (open-source block-diffusion drafter, with checkpoints published on Hugging Face),
-adopted by the Basalt engine, and Blackwell is NVIDIA's GPU architecture — but jsoncore was
+adopted by the Basalt engine (in the Qwen4-35B-A3B pack the drafter appears as “RadixArk”), and Blackwell is NVIDIA's GPU architecture — but jsoncore was
 designed to exploit that benefit to the maximum: by emitting surgical JSON operations instead
 of rewriting the whole file, it produces the predictable structured output that extracts maximum
 speed from the engine. The synergy is measured, not presumed: in this regime, speculative
@@ -211,6 +211,9 @@ technology, orthogonal to jsoncore, but relevant to the §2 idealization):
   reasoning effort (96), single-step planning (T5, 200) and planning with chained reasoning
   (T5-hard, 200). Finding: schema guarantees shape (deviation 0.0 vs 1.0); thinking pays off
   only in multi-step/dependent reasoning; mechanical tasks are faster with thinking off.
+**Practical finding for tool schemas:** typing `value` as `string` in the `json_patch` schema
+corrupts numeric output under grammar — the schema must keep `value` permissive (any JSON);
+real jsoncore already treats it as any JSON.
 - **"spec" A/B test (150 requests):** isolates the exact contribution of DFlash 2 by comparing
   spec=8 (speculative decoding on) vs spec=0 (plain decode), same requests, temperature zero.
   Finding: ~3.4–3.7× decode throughput in the JSON regime, with identical semantics (lossless) —
@@ -303,6 +306,20 @@ inference stack — therefore DFlash 2 is not a differentiator of table 6.1. jso
 differentiator is the token economy, fidelity and safety (§6.1, §6.2). The contributions are
 added: faster inference (engine) + fewer generated tokens and a never-corrupt file (jsoncore).
 
+**Reconciliation note — which batteries produced which DFlash 2 numbers:** two sets of numbers
+circulate in this material and come from **different batteries**. (1) The companion document
+“Baseline vs jsoncore” measured, in a **single round** (temp 0, thinking off), the
+**content-type** contrast under the adaptive draft policy: JSON via schema **254.3 tok/s /
+acceptance 67% / dl 3.9** vs open prose **126.0 tok/s / acceptance 39% / dl 1.7** → 2.0×
+throughput and +28pp acceptance. (2) The “spec” A/B test of this §6.3 (**150 requests**, same
+tasks, jsoncore regime = schema + thinking off, `spec=8` vs `spec=0`) isolates the
+**speculative decoding** contribution: ~106 tok/s on plain decode vs **~359–396 tok/s** with
+DFlash 2 (~3.4–3.7×), with **94–99%** acceptance and dl 6.5–7.6 — the jsoncore regime
+(mechanical operations with schema) has longer draft windows than the content battery (6.5–7.6
+vs 3.9 tokens). The two measurements answer different questions (structured content vs prose;
+spec on vs off) and **do not conflict**: both confirm that structured content yields more to
+adaptive drafting — higher acceptance and throughput than prose.
+
 ### What the numbers say, in plain language
 
 - **Safety is the main result.** The single failure recorded in the whole heavy campaign was a
@@ -315,6 +332,10 @@ added: faster inference (engine) + fewer generated tokens and a never-corrupt fi
 - **The cost is small and bounded.** Conversations that never use the engine pay a fixed rate of
   1,213 tokens per request (the tools' instructions). Break-even: a single average file edit
   pays the rate in a few requests.
+- **A practical finding for tool-schema builders:** under grammar, typing `value` as `string` in
+  a tool's schema corrupts numeric output — `json_patch`'s schema keeps `value` permissive (any
+  JSON), and real jsoncore already treats it as any JSON. Small detail, big impact for anyone
+  designing tool calls for agents.
 - **The dependency reduction was the biggest surprise.** The software tree declared by the
   ecosystem occupied 209 packages — but the plugin actually used a single function, which in the
   runtime was a function that does nothing (returns the object itself). Replacing it with an
@@ -399,7 +420,9 @@ failure in the single exception, over a named and verifiable stack" is a measure
   "path" (e.g. `/servers/0/port`); the surgical operations follow this format.
 - **Speculative decoding (DFlash 2)** — NVIDIA technology (open-source block-diffusion drafter),
   adopted by the Basalt engine, that drafts several tokens at once and verifies them in batch,
-  accelerating generation with identical output (lossless). Measured by `spec` (draft window).
+  accelerating generation with identical output (lossless). Measured by `spec` (draft window). In
+the Qwen4-35B-A3B pack, the drafter appears as “RadixArk” (attribution standardized with the
+“Baseline vs JSONCore” document).
 - **Blackwell** — The NVIDIA GPU architecture of the RTX 5060 Ti used in the hardware
   measurements.
 - **Baseline vs jsoncore** — Baseline = agent without plugin (reads and rewrites the whole file);

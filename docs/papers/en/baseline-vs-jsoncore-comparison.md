@@ -52,8 +52,10 @@ The model is served by Basalt. Basalt's doc describes Qwen4-35B-A3B as "runs on 
 GPU" — Blackwell is NVIDIA's GPU architecture (hardware layer); the machine of these tests is an
 RTX 5060 Ti (Blackwell).
 
-DFlash 2 is Basalt's speculative decoding (block drafter) — the Qwen4-35B-A3B pack brings the
-DFlash 2 drafter (RadixArk) and the embedded MTP drafter. It is lossless: the doc (0.4.0) says
+DFlash 2 is NVIDIA's speculative decoding technology (open-source block-diffusion drafter,
+checkpoints published on Hugging Face), adopted by the Basalt engine — the Qwen4-35B-A3B pack
+brings the
+DFlash 2 drafter (“RadixArk”) and the embedded MTP drafter. It is lossless: the doc (0.4.0) says
 that "greedy output with drafting is bitwise plain greedy" — the output is bit-for-bit identical
 to normal decoding; it only improves speed, not quality/validity. Verified active by default in
 this configuration (without any flag): the metrics show `spec=8`, and startup loads the draft
@@ -67,6 +69,15 @@ is adaptive (doc 0.3.3: "structured output runs windows of 6 and prose keeps win
 (temp 0, thinking off, single round): JSON via schema: 254.3 tok/s, acceptance 67%, draft length
 3.9 vs open prose: 126.0 tok/s, acceptance 39%, length 1.7 → **2.0× throughput and +28pp
 acceptance**. With thinking on, JSON: 207.3 tok/s, acceptance 63%, length 3.0.
+- **Reconciliation note (DFlash 2 — which batteries produced which numbers):** this section
+  measured the **content-type** contrast (single round, temp 0, thinking off): JSON via schema
+  254.3 tok/s / acceptance 67% / dl 3.9 vs open prose 126.0 tok/s / 39% / dl 1.7 → 2.0×. The
+  technical report (“Editing without rewriting”, §6.3) reports the **spec=8 vs spec=0** A/B (150
+  requests, same tasks, jsoncore regime = schema + thinking off): ~106 tok/s plain vs ~359–396
+  tok/s with DFlash 2 (~3.4–3.7×), acceptance 94–99% / dl 6.5–7.6. **Different batteries**
+  isolating different contrasts (structured content vs prose; spec on vs off) — they do not
+  conflict: both confirm that structured content yields more to adaptive drafting (longer draft
+  windows in the mechanical regime: 6.5–7.6 vs 3.9 tokens).
 
 Grammar + speculative coexist — empirically proven here: the grammar (GBNF + JSON schema + tool
 calls) is applied by default on every verify window (doc 0.1.0). Live test: a schema with
