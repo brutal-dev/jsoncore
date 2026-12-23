@@ -1,62 +1,86 @@
-# JSONCore — OpenCode plugin
+# jsoncore — Surgical JSON Editing for AI Agents
 
-[![Version](https://img.shields.io/github/v/release/brutal-dev/jsoncore?display_name=tag&label=version)](https://github.com/brutal-dev/jsoncore/releases)
-[![Tests](https://img.shields.io/badge/tests-130%20passing-brightgreen)](#testing)
-[![Dependencies](https://img.shields.io/badge/dependencies-zero-success)](#structure)
-[![Runtime](https://img.shields.io/badge/runtime-%7E105%20KB-blue)](#measured-results--comparison-table)
-[![RFC 6902](https://img.shields.io/badge/RFC-6902-orange)](#references--specifications-en--pt)
-[![OpenCode](https://img.shields.io/badge/OpenCode-2.6.x-111827)](https://opencode.ai)
+[![JavaScript](https://img.shields.io/badge/JavaScript-zero%20deps-f7df1e)](#structure)
+[![RFC 6902 / JSONC](https://img.shields.io/badge/RFC_6902-JSONC-007ec6)](#references--specifications-en--pt)
+[![Atomic Writes](https://img.shields.io/badge/Atomic_Writes-safe-brightgreen)](#security)
+[![Differential Parity](https://img.shields.io/badge/Differential_Parity-1%2C746%2F0-4c1)](#case-study)
+[![OpenCode Plugin](https://img.shields.io/badge/OpenCode-Plugin-111827)](https://opencode.ai)
 
-JSON-native editing for OpenCode V2: five tools that make every agent edit of `.json` files
-validated, reversible, and auditable — with a built-in RFC 6902 engine (zero runtime
-dependencies — `Plugin.define` is an identity function, verified on SDK 2.6.1; the plugin does
-not load the SDK tree).
+> **A zero-dependency, byte-exact RFC 6902 patching engine that eliminates file corruption,
+> reduces output tokens by 79–84% (up to 96.8% on XL files), and runs in ~105 KB.**
 
-## Why this project
+| **99.5%** success rate | **0** file corruptions | **−78.7% to −84.0%** output tokens | **100%** byte-exact JSONC | **~105 KB / 0** external deps |
+|---|---|---|---|---|
+| vs ~95% baseline (n=576 paired) | ~1,240 executions · atomic writes + fail-safe | −89.1% large / −96.8% XL | preserves comments, spacing & key order | cold start: 598 ms → 5.2 ms |
 
-The decision to create JSONCore was based on the benefits of using schemas and `.json` files
-with speculative decoding (DFlash 2): structured, schema-gated JSON output is exactly what
-DFlash 2 drafts best — predictable structured content is where this technology pays off most.
-JSONCore was idealized to produce precisely that output: surgical JSON operations (RFC 6902)
-validated against schemas, instead of whole-file rewrites, extracting the maximum benefit from
-the inference engine.
+## Case study
 
-Measured on the test stack (Basalt + Qwen4-35B-A3B, RTX 5060 Ti/Blackwell): DFlash 2
-contributes ~3.4–3.7× decode throughput in the JSON regime, with 94–99% draft acceptance on
-structured JSON (vs ~39% in prose) — lossless. The layers are orthogonal: DFlash 2 is a decode
-speed technology (NVIDIA, adopted by Basalt; the plugin does not invoke it), while JSONCore's
-merit is not generating the file — tokens, fidelity, and safety. Full details in the technical
-report (§2): [EN](docs/papers/en/editing-without-rewriting-v2.0.md) ·
-[PT](docs/papers/pt/editar-sem-reescrever-v2.0.pdf).
+**Why this project.** The decision to create jsoncore was based on the benefits of using
+**schemas and `.json` files with speculative decoding (DFlash 2)**: structured, schema-gated
+JSON output is exactly what DFlash 2 drafts best — predictable structured content is where
+this technology pays off most. jsoncore was idealized to produce precisely that output:
+surgical JSON operations (RFC 6902) validated against schemas, instead of whole-file rewrites,
+extracting the maximum benefit from the inference engine.
 
-## Tools
+### The problem
 
-| Tool | What it does |
-|---|---|
-| `json_inspect` | Structural outline of the file (keys/types/length, depth 2) or subtree at a JSON pointer. Replaces reading the whole file into context. |
-| `json_patch` | Applies RFC 6902 operations (`add/remove/replace/move/copy/test`) in order: validates each op with a precise per-index error, **repairs pointers with unescaped `/`** (keys like `@ui/*`; since 1.5.0/1.6.0, a bare `~`, empty segment, and invalid `%` are **rejected with a suggestion** — RFC 6901; literal `%` = `%25`, `%xx` with two hex digits is decoded), atomic write + `.jsoncore.bak` backup, registers undo. **`dry_run` defaults to `true`** — preview without writing; `dry_run: false` applies. **JSONC (comments/trailing commas) is edited surgically in the text** — everything outside the edited span is preserved byte for byte. Optional: `schema`/`schema_path` — a patch that violates the schema is **rejected before writing**. Optional: `write_policy` — normalizes eol/whitespace before writing (`normalize_eol`, `trim_trailing_whitespace`, `ensure_final_newline`); undo still restores the original text verbatim. |
-| `json_undo` | Reverts the most recent `json_patch` for the file (per-file stack — successive undos go back in reverse order of the patches): patches on pure JSON reapply the registered inverse operations; surgical patches on JSONC restore the original text verbatim. |
-| `json_validate` | Validates a file (or subtree at a pointer) against an inline or file JSON Schema; read-only, reports each violation with a JSON pointer (cap 20). |
-| `json_query` | **Read-only** query over JSON arrays: predicate (`field op value`: `= != > >= < <=`), field projection (`fields`), `limit` (default 50, cap 1000), and `total_matched`. Avoids reading large files entirely into context. |
+Full-file rewrite wastes tokens, breaks JSONC comments, and risks corrupting configs on
+truncated generations. The traditional method — the agent reads the whole file and rewrites it
+entirely on every change — has five measured costs:
 
-## Ideal use case
+- **Token cost** — the file content enters the conversation on every read and rewrite
+  (~4,800 prompt / ~1,600 output tok per edit in the measured baseline).
+- **Formatting errors** — regenerating rewrites even what was right; JSONC formatting
+  fidelity dropped to 0.00 on large files (the surgical engine preserves 1.00, byte for byte).
+- **Corruption on failure** — if generation stops midway, the file can be overwritten
+  halfway. The risk that hurts most: one corrupted config can cost more than all the token
+  savings in the world.
+- **No way back** — the traditional method keeps no history; there is no natural undo.
+- **Attention waste** — the model must "look at" the whole file to change one line.
 
-Where JSONCore delivers the most value:
+### Architecture & safety guarantees
 
-- **Large or critical JSON files** (configs, manifests, data catalogs): `json_inspect` gives the
-  structural outline and `json_query` filters arrays by predicate — the agent does not need to
-  read the whole file into context.
-- **Files with comments (JSONC)** — `opencode.json`, `tsconfig.json`, and the like: editing is
-  surgical in the text and comments/trailing commas survive byte for byte.
-- **Writes that demand guarantees**: schema gate (a patch that violates the schema is rejected
-  before writing), atomic write + one-generation backup, per-file undo, and audit log — every
-  edit is validated, reversible, and auditable.
-- **Measured results** (section below): 99.5% success vs ≈95% baseline with zero file
-  corruptions, 79–84% fewer output tokens; early validation: 100% of edits valid on first
-  attempt on small documents, 96.7% on large ones (100% after 1 retry).
+- **RFC 6902 surgical operations** — the agent never touches the file text directly; a
+  dedicated engine applies each operation at the exact point, preserving everything else byte
+  for byte (JSONC comments, blank lines, key order).
+- **`dry_run: true` by default** — preview without writing; applying requires explicit intent.
+- **Schema gate** — a patch that violates the schema is rejected before writing (measured shape
+  deviation 0.0 under schema vs 1.0 without).
+- **Verbatim undo stack** — up to 10 reversible edits per file, restored byte-identically.
+- **Safe rejection of malformed JSON Pointers** (RFC 6901) — actionable error + suggestion,
+  file intact; no silent corruption.
+- **Atomic writes** — tmp + fsync + rename + one-generation backup; every edit passes a
+  permission check before touching disk.
+- **The file never enters the conversation** — after the edit the agent receives only a short
+  summary of what was done: the context-economy lever.
 
-When it is **not** the best tool: small, simple JSON (the generic `edit` tool does the job at
-the same cost) and files that are not JSON/JSONC.
+### Verification methodology — 5 gates
+
+1. **Unit tests** — 130 passing (every engine piece in isolation, normal + edge cases).
+2. **Differential parity + fuzzing** — 1,746 cases against a validated reference engine
+   (byte-identical output, values, and errors): **zero divergences**.
+3. **Paired head-to-head campaign** — n=576 (192 tasks × 3 rounds), ~1,240 executions total;
+   conclusions drawn from per-task paired deltas (absolute means lie).
+4. **Isolated probes** — single-variable measurements: prompt weight (1,213 tok canonical),
+   dependencies (209 → 0 packages), generation-speed attribution.
+5. **Inference regime batteries + DFlash 2 A/B** — 1,196 requests (schema × thinking × task
+   types) + a 150-request `spec=8` vs `spec=0` A/B test.
+
+### Honest trade-offs & layer separation
+
+- **Fixed prompt cost** — conversations that never use the engine pay **+1,213 tok/req**
+  (canonical; 1,479 real Basalt). Break-even: one average file edit (~5 requests).
+- **DFlash 2 gains are orthogonal to the plugin** — decode speed belongs to the
+  engine/hardware layer (NVIDIA technology adopted by Basalt; the plugin does not invoke it).
+  jsoncore's merit is not generating the file — tokens, fidelity, safety. The two multiply;
+  they don't compete.
+- **DFlash 2 numbers come from two batteries** — the content contrast (2.0× throughput, 67%
+  acceptance) and the spec A/B (~3.4–3.7×, 94–99% acceptance) measure different questions;
+  reconciled in the papers (different payloads/windows, no conflict).
+- **Non-determinism** — even at temp 0, absolute metrics oscillate between rounds; only
+  paired per-task deltas are trusted.
+- **Single-shot ≠ full agent loop** — the regime batteries are mostly single-call; the
+  multi-turn loop with verification is only partially tested.
 
 ## Measured results — comparison table
 
@@ -93,7 +117,10 @@ fair comparison without schema):
 | XL | 8,535.1 | 275.3 | −96.8% |
 | Global (no schema) | 1,617.7 | 343.8 | −78.7% |
 
-Break-even: a single average file edit pays the fixed cost (~5 requests).
+> [!NOTE]
+> **Break-even:** a single average file edit pays the fixed cost (~5 requests). Provenance and
+> the two readings of the completion reduction (−78.7% inclusive / −84.0% stable) are detailed
+> in the papers.
 
 ### Early validation (pre-MVP, in this environment)
 
@@ -103,27 +130,70 @@ Break-even: a single average file edit pays the fixed cost (~5 requests).
   attempt (100% after 1 retry); the single failure = pointer escape (`@ui/*`), exactly the mode
   `json_patch` repairs.
 
+## Papers
+
+Scannable summaries live in this README (metrics strip, case study, comparison table above);
+the full documents:
+
+| Read | Document | Links |
+|---|---|---|
+| **Quick Read** — Executive Comparison Sheet | **Baseline vs jsoncore — comparison table** (measured comparison · December 2026 · jsoncore 1.6.1 base) | [EN (Markdown)](docs/papers/en/baseline-vs-jsoncore-comparison.md) · [PT (PDF)](docs/papers/pt/comparativo-baseline-vs-jsoncore.pdf) · [PT (HTML source)](docs/papers/pt/comparativo-baseline-vs-jsoncore.html) |
+| **Full Paper** — v2.0 (transparent) | **Editing Without Rewriting: Empirical Verification of Surgical JSON Editing** — problem, stack, approach, decisions, methodology, comparative tests, results | [EN (Markdown)](docs/papers/en/editing-without-rewriting-v2.0.md) · [PT (PDF)](docs/papers/pt/editar-sem-reescrever-v2.0.pdf) · [PT (HTML source)](docs/papers/pt/editar-sem-reescrever-v2.0.html) |
+
+## Tools
+
+Five tools, built on a native engine: `Plugin.define` is an identity function (verified on
+SDK 2.6.1; the plugin does not load the SDK tree).
+
+| Tool | What it does |
+|---|---|
+| `json_inspect` | Structural outline of the file (keys/types/length, depth 2) or subtree at a JSON pointer.<br>Replaces reading the whole file into context. |
+| `json_patch` | Applies RFC 6902 operations (`add/remove/replace/move/copy/test`) in order, validating each op with a precise per-index error.<br>**Pointer handling:** repairs unescaped `/` (keys like `@ui/*`); rejects bare `~`, empty segment, and invalid `%` with a suggestion (RFC 6901; since 1.5.0/1.6.0 — literal `%` = `%25`; `%xx` with two hex digits is decoded).<br>**Safety:** atomic write + `.jsoncore.bak` backup, registers undo; `dry_run` defaults to `true` (preview — `dry_run: false` applies).<br>**JSONC:** comments/trailing commas are edited surgically in the text — everything outside the edited span is preserved byte for byte.<br>**Optional:** `schema`/`schema_path` (a schema-violating patch is rejected before writing); `write_policy` (eol/whitespace normalization — undo still restores the original verbatim). |
+| `json_undo` | Reverts the most recent `json_patch` for the file (per-file stack — successive undos go in reverse order of the patches).<br>Pure JSON reapplies the registered inverse operations; JSONC restores the original text verbatim. |
+| `json_validate` | Validates a file (or subtree at a pointer) against an inline or file JSON Schema.<br>Read-only; reports each violation with a JSON pointer (cap 20). |
+| `json_query` | **Read-only** query over JSON arrays: predicate (`field op value`: `= != > >= < <=`), field projection (`fields`), `limit` (default 50, cap 1000), and `total_matched`.<br>Avoids reading large files entirely into context. |
+
+## Ideal use case
+
+Where jsoncore delivers the most value:
+
+- **Large or critical JSON files** (configs, manifests, data catalogs) — `json_inspect` gives
+  the structural outline and `json_query` filters arrays by predicate, so the agent never reads
+  the whole file into context.
+- **Files with comments (JSONC)** — `opencode.json`, `tsconfig.json`, and the like: editing is
+  surgical in the text and comments/trailing commas survive byte for byte.
+- **Writes that demand guarantees** — schema gate, atomic write + one-generation backup,
+  per-file undo, and audit log: every edit is validated, reversible, and auditable.
+- **Measured results**: 99.5% success vs ≈95% baseline with zero file corruptions and
+  79–84% fewer output tokens; early validation: 100% of edits valid on first attempt on small
+  documents, 96.7% on large ones (100% after 1 retry).
+
+> [!TIP]
+> When it is **not** the best tool: small, simple JSON (the generic `edit` tool does the job at
+> the same cost) and files that are not JSON/JSONC.
+
 ## Installation
 
-Requirements: OpenCode V2 (validated on SDK 2.6.1 and 2.6.4) and Node.js (only for running the
-tests; the plugin has zero runtime dependencies).
+Requirements: **OpenCode V2** (validated on SDK 2.6.1 and 2.6.4) and **Node.js** (only for
+running the tests; the plugin has zero runtime dependencies).
+
+**Windows (PowerShell)**
 
 ```powershell
-# Windows (PowerShell)
 git clone https://github.com/brutal-dev/jsoncore.git $env:TEMP\jsoncore
 Copy-Item $env:TEMP\jsoncore "$env:USERPROFILE\.config\opencode\plugins\jsoncore" -Recurse
 ```
 
+**Linux/macOS**
+
 ```sh
-# Linux/macOS
 git clone https://github.com/brutal-dev/jsoncore.git /tmp/jsoncore
 mkdir -p ~/.config/opencode/plugins
 cp -r /tmp/jsoncore ~/.config/opencode/plugins/jsoncore
 ```
 
-OpenCode V2 global auto-discovery loads the plugin from
-`~/.config/opencode/plugins/jsoncore/` — no `opencode.json` entry required.
-Verify with `opencode plugin list` (or restart OpenCode).
+OpenCode V2 global auto-discovery loads the plugin from `~/.config/opencode/plugins/jsoncore/`
+— no `opencode.json` entry required. Verify with `opencode plugin list` (or restart OpenCode).
 
 ### Options (optional)
 
@@ -146,52 +216,56 @@ or via environment variables:
 Verified on the OpenCode **2.6.4** runtime (live probe + official docs). Fail-safe registration:
 runtime without the hook → logs `hook-register-failed` and continues.
 
-- **Bypass observability** (default **ON**, zero prompt cost): a generic editing tool
+- **Bypass observability** (default **ON**, zero prompt cost) — a generic editing tool
   (`write`/`edit`/`patch`) acting on `.json`/`.jsonc` registers a `bypass` event in the audit
   log. Opt-out: `options.bypass=false` or `JSONCORE_BYPASS=0`.
-- **Proactive per-context guide** (default **OFF** — opt-in): injects a guide of the 5 tools +
+- **Proactive per-context guide** (default **OFF**, opt-in) — injects a guide of the 5 tools +
   `dry_run` contract into the system prompt before dispatch (`session.hook("context")`). Cost:
   ~130–177 tok/prompt. Opt-in: `options.guide=true` or `JSONCORE_GUIDE=1`.
-- **Options** (`ctx.options`): object form in `opencode.json` —
-  `{"plugins": [{"package": "<path>", "options": {"guide": true}}]}`; `{}` when not configured
+- **Options** (`ctx.options`) — object form in `opencode.json`
+  (`{"plugins": [{"package": "<path>", "options": {...}}]}`); `{}` when not configured
   (auto-discovery keeps working without options).
 
 ## Security
 
-- Writes only after `ctx.permission.assert` (action `edit`, resource = file path) → OpenCode's
-  existing permission rules apply; denials propagate as `Tool.Error`.
-- All-or-nothing: the patch applies on a clone; the file is written only if ALL ops pass.
-- **Schema**: with `schema`/`schema_path`, the result is validated against the JSON Schema
-  before any write — a violation rejects the whole patch (error per violation with pointer), no
+- **Permission-gated** — writes only after `ctx.permission.assert` (action `edit`, resource =
+  file path); OpenCode's existing permission rules apply, denials propagate as `Tool.Error`.
+- **All-or-nothing** — the patch applies on a clone; the file is written only if ALL ops pass.
+- **Schema gate** — with `schema`/`schema_path`, the result is validated against the JSON Schema
+  before any write; a violation rejects the whole patch (error per violation with pointer), no
   backup or undo registered.
-- Atomic write (tmp + fsync + rename) + one-generation backup before each write.
-- JSONL audit log at `~/.jsoncore/plugin-log.jsonl` (every tool call, with ok/error/ms).
-- **Contain (opt-in)**: with `JSONCORE_CONTAIN=1`, every path is confined to the session
+- **Atomic write** — tmp + fsync + rename, plus a one-generation backup before each write.
+- **Audit log** — JSONL at `~/.jsoncore/plugin-log.jsonl` (every tool call, with ok/error/ms).
+- **Contain (opt-in)** — with `JSONCORE_CONTAIN=1`, every path is confined to the session
   directory; paths escaping the root are rejected. Default **OFF** (zero regression).
 
 ## Known limitations
 
-- **Formatting**: indentation/trailing newline are preserved; in **JSONC** (comments `//` and
+- **Formatting** — indentation/trailing newline are preserved; in **JSONC** (comments `//` and
   `/* */`, trailing commas) editing is surgical in the text and comments/blank lines outside the
-  edited span survive byte for byte. Caveats: an orphan comment may remain when removing the
-  member it described; removing the last member may leave a trailing comma (valid in JSONC);
-  JSON5 features (single quotes, unquoted keys) are rejected with a clear error.
-- **Relative pointer**: relative paths are resolved best-effort against the session directory
+  edited span survive byte for byte. Caveats:
+  - an orphan comment may remain when removing the member it described;
+  - removing the last member may leave a trailing comma (valid in JSONC);
+  - JSON5 features (single quotes, unquoted keys) are rejected with a clear error.
+- **Relative pointer** — relative paths are resolved best-effort against the session directory
   (fallback: cwd); prefer absolute paths.
-- **Undo**: per-file stack (key `undo:<absPath>` in the plugin storage, max depth 10 — older
+- **Undo** — per-file stack (key `undo:<absPath>` in the plugin storage, max depth 10 — older
   entries are discarded first); JSONC restores the written text, pure JSON reapply the
-  inversions; `json_undo` pops the most recent entry (field `remaining` in the response indicates
-  how many are left); successive undos go back in reverse order of the patches. Legacy entries
-  (single object, pre-stack) are migrated automatically.
-- **Escape repairs**: deterministic heuristic (trailing absorption first); the `repairs` field
-  in the response indicates how many ops were repaired — review when > 0. **Since 1.5.0**: a
-  bare `~` (RFC 6901 only allows `~0`/`~1`) and empty segment (`//`, `/a/`, `/`) are rejected
-  with an actionable error + suggestion; the repair covers unescaped `/` (e.g. `/ui/path` → key
-  `ui/path`). Dot-typo guard (`.` is not a JSON-Pointer separator) suggests the correct path —
-  including in the last token. Tradeoffs: empty-string keys are not addressable via pointer;
-  `%` is validated and decoded (RFC 6901): literal `%` must be `%25`; `%xx` (two hex digits) is
-  decoded single-pass (since 1.6.0).
-- **Schema (draft 2020-12 subset)**: supports type (unions), const, enum,
+  inversions; `json_undo` pops the most recent entry (field `remaining` in the response
+  indicates how many are left); successive undos go in reverse order of the patches. Legacy
+  entries (single object, pre-stack) are migrated automatically.
+- **Escape repairs** — deterministic heuristic (trailing absorption first); the `repairs` field
+  in the response indicates how many ops were repaired — review when > 0. Since 1.5.0:
+  - a bare `~` (RFC 6901 only allows `~0`/`~1`) and empty segments (`//`, `/a/`, `/`) are
+    rejected with an actionable error + suggestion;
+  - the repair covers unescaped `/` (e.g. `/ui/path` → key `ui/path`);
+  - the dot-typo guard (`.` is not a JSON-Pointer separator) suggests the correct path —
+    including in the last token.
+
+  Tradeoffs: empty-string keys are not addressable via pointer; `%` is validated and decoded
+  (RFC 6901) — literal `%` must be `%25`; `%xx` (two hex digits) is decoded single-pass (since
+  1.6.0).
+- **Schema (draft 2020-12 subset)** — supports type (unions), const, enum,
   properties/required/additionalProperties, items, anyOf/allOf/oneOf/not, `$ref` local
   same-document (`#/...`, `#`) **and across local files** (relative to the schema base dir via
   `schema_path`; boundaries: no URLs/absolute paths — SSRF; no traversal outside the base; cap
@@ -202,56 +276,41 @@ runtime without the hook → logs `hook-register-failed` and continues.
 ## Testing
 
 ```sh
-npm test   # node --test test/  (130 tests: patch/store/inspect/schema/schemaref/jsonc/surgical/undo/query/writepolicy/hooks)
+npm test   # node --test test/
 ```
 
-Coverage: RFC 6901 round-trip, 6 ops, undo round-trip (incl. composite), all-or-nothing, escape
-repair (replace and add), parse scanner with exact line/column (independent of the runtime's
-message format), format detection, atomic write + backup, schema validator (keywords, branches,
+130 tests across `patch` · `store` · `inspect` · `schema` · `schemaref` · `jsonc` · `surgical`
+· `undo` · `query` · `writepolicy` · `hooks`.
+
+Coverage: RFC 6901 round-trip; 6 ops; undo round-trip (incl. composite); all-or-nothing; escape
+repair (replace and add); parse scanner with exact line/column (independent of the runtime's
+message format); format detection; atomic write + backup; schema validator (keywords, branches,
 local `$ref`, error cap) **including the real Basalt schema** (`basalt_config.schema.json` ×
-`basalt_config.json`), JSONC parser (comments, trailing commas, spans, errors with line/column)
-and surgical editing (byte-for-byte preservation, comma cleanup, multiline/single-line layout,
+`basalt_config.json`); JSONC parser (comments, trailing commas, spans, errors with line/column);
+surgical editing (byte-for-byte preservation, comma cleanup, multiline/single-line layout,
 move/copy).
 
 ## Structure
 
 ```
-server.js          OpenCode V2 plugin (Plugin.define; tools; permission; storage; log; hooks 2.6.4)
-core/patch.mjs     RFC 6901/6902: validation, apply, escape repair, inverses (undo)
-core/store.mjs     strict parse + JSONC fallback, format, atomic write (value and text)
-core/inspect.mjs   structural outline for json_inspect
-core/schema.mjs    JSON Schema validator (draft 2020-12 subset), zero dependencies
-core/jsonc.mjs     comment-aware parser with source spans (pointer → text range)
-core/surgical.mjs  surgical text editing: preserves comments/formatting outside the span
-core/undo.mjs      per-file undo stack (cap 10, legacy migration)
-core/query.mjs     read-only predicate query (json_query)
+server.js           OpenCode V2 plugin (Plugin.define; tools; permission; storage; log; hooks 2.6.4)
+core/patch.mjs      RFC 6901/6902: validation, apply, escape repair, inverses (undo)
+core/store.mjs      strict parse + JSONC fallback, format, atomic write (value and text)
+core/inspect.mjs    structural outline for json_inspect
+core/schema.mjs     JSON Schema validator (draft 2020-12 subset), zero dependencies
+core/jsonc.mjs      comment-aware parser with source spans (pointer → text range)
+core/surgical.mjs   surgical text editing: preserves comments/formatting outside the span
+core/undo.mjs       per-file undo stack (cap 10, legacy migration)
+core/query.mjs      read-only predicate query (json_query)
 core/writepolicy.mjs pre-write text normalization (normalize_eol/trim/final-newline)
-core/hooks.mjs     pure helpers for hooks 2.6.4 (bypass, guide, options)
-test/              130 tests (node --test)
-docs/papers/       papers — PT originals (PDF + editable HTML source) and EN translations (Markdown)
+core/hooks.mjs      pure helpers for hooks 2.6.4 (bypass, guide, options)
+test/               130 tests (node --test)
+docs/papers/        papers — PT originals (PDF + editable HTML source) and EN translations (Markdown)
 ```
-
-## Papers
-
-### Português
-
-- **[Editar sem reescrever: edição cirúrgica de arquivos JSON por agentes de IA e sua
-  verificação empírica](docs/papers/pt/editar-sem-reescrever-v2.0.pdf)** — technical report v2.0
-  (transparent) · [editable source (HTML)](docs/papers/pt/editar-sem-reescrever-v2.0.html)
-- **[Baseline vs jsoncore — tabela comparativa](docs/papers/pt/comparativo-baseline-vs-jsoncore.pdf)** —
-  measured comparison · [editable source (HTML)](docs/papers/pt/comparativo-baseline-vs-jsoncore.html)
-
-### English
-
-- **[Editing without rewriting: surgical JSON file editing by AI agents and its empirical
-  verification](docs/papers/en/editing-without-rewriting-v2.0.md)** — technical report v2.0
-  (transparent)
-- **[Baseline vs JSONCore — comparison table](docs/papers/en/baseline-vs-jsoncore-comparison.md)** —
-  measured comparison
 
 ## References — specifications (EN · PT)
 
-The JSONCore engine is built on these specifications. The RFCs have no official Portuguese
+The jsoncore engine is built on these specifications. The RFCs have no official Portuguese
 translation; the PT-BR links are verified reference explanations.
 
 | Document | English | Português |
