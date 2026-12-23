@@ -1,17 +1,25 @@
-# jsoncore — Surgical JSON Editing for AI Agents
+<!-- Identity banner (hero image): save the generated image as assets/banner.png and
+     uncomment the two lines below to activate it above the title.
+<p align="center"><img src="assets/banner.png" alt="jsoncore — Surgical JSON Editing for AI Agents" width="100%"></p>
+-->
 
-[![JavaScript](https://img.shields.io/badge/JavaScript-zero%20deps-f7df1e)](#structure)
-[![RFC 6902 / JSONC](https://img.shields.io/badge/RFC_6902-JSONC-007ec6)](#references--specifications-en--pt)
-[![Atomic Writes](https://img.shields.io/badge/Atomic_Writes-safe-brightgreen)](#security)
-[![Differential Parity](https://img.shields.io/badge/Differential_Parity-1%2C746%2F0-4c1)](#case-study)
-[![OpenCode Plugin](https://img.shields.io/badge/OpenCode-Plugin-111827)](https://opencode.ai)
+<h1 align="center">jsoncore — Surgical JSON Editing for AI Agents</h1>
 
-> **A zero-dependency, byte-exact RFC 6902 patching engine that eliminates file corruption,
-> reduces output tokens by 79–84% (up to 96.8% on XL files), and runs in ~105 KB.**
+<p align="center">
+  <a href="#structure"><img src="https://img.shields.io/badge/JavaScript-zero%20deps-f7df1e" alt="JavaScript: zero deps"></a>
+  <a href="#references--specifications-en--pt"><img src="https://img.shields.io/badge/RFC_6902-JSONC-007ec6" alt="RFC 6902 / JSONC"></a>
+  <a href="#security"><img src="https://img.shields.io/badge/Atomic_Writes-safe-brightgreen" alt="Atomic writes: safe"></a>
+  <a href="#case-study"><img src="https://img.shields.io/badge/Differential_Parity-1%2C746%2F0-4c1" alt="Differential parity: 1,746/0"></a>
+  <a href="https://opencode.ai"><img src="https://img.shields.io/badge/OpenCode-Plugin-111827" alt="OpenCode plugin"></a>
+</p>
+
+<p align="center"><strong>A zero-dependency, byte-exact RFC 6902 patching engine that eliminates file corruption,<br>reduces output tokens by 79–84% (up to 96.8% on XL files), and runs in ~105 KB.</strong></p>
 
 | **99.5%** success rate | **0** file corruptions | **−78.7% to −84.0%** output tokens | **100%** byte-exact JSONC | **~105 KB / 0** external deps |
 |---|---|---|---|---|
 | vs ~95% baseline (n=576 paired) | ~1,240 executions · atomic writes + fail-safe | −89.1% large / −96.8% XL | preserves comments, spacing & key order | cold start: 598 ms → 5.2 ms |
+
+**Contents** — [Case study](#case-study) · [Measured results](#measured-results--comparison-table) · [Papers](#papers) · [Tools](#tools) · [Ideal use case](#ideal-use-case) · [Installation](#installation) · [Runtime hooks](#runtime-hooks-264-improvements) · [Security](#security) · [Known limitations](#known-limitations) · [Testing](#testing) · [Structure](#structure)
 
 ## Case study
 
@@ -174,8 +182,9 @@ Where jsoncore delivers the most value:
 
 ## Installation
 
-Requirements: **OpenCode V2** (validated on SDK 2.6.1 and 2.6.4) and **Node.js** (only for
-running the tests; the plugin has zero runtime dependencies).
+Requirements: **OpenCode V2** (validated on SDK 2.6.1 and 2.6.4; plugin API surface re-verified
+against the 2.6.7 docs — no breaking changes in 2.6.5–2.6.7) and **Node.js** (only for running
+the tests; the plugin has zero runtime dependencies).
 
 **Windows (PowerShell)**
 
@@ -213,8 +222,9 @@ or via environment variables:
 
 ## Runtime hooks (2.6.4 improvements)
 
-Verified on the OpenCode **2.6.4** runtime (live probe + official docs). Fail-safe registration:
-runtime without the hook → logs `hook-register-failed` and continues.
+Verified on the OpenCode **2.6.4** runtime (live probe + official docs); API surface re-verified
+against the **2.6.7** docs (2026-12-23) — no breaking changes in 2.6.5–2.6.7. Fail-safe
+registration: runtime without the hook → logs `hook-register-failed` and continues.
 
 - **Bypass observability** (default **ON**, zero prompt cost) — a generic editing tool
   (`write`/`edit`/`patch`) acting on `.json`/`.jsonc` registers a `bypass` event in the audit
