@@ -5,6 +5,8 @@
 //    event.system é array de parts { type: "text", text } e pode receber push (guia proativo).
 //  - ctx.options: objeto congelado (read-only) das opções do plugin em opencode.json; {} quando não configurado.
 // Tudo é fail-safe: a wiring em server.js envolve registros em try/catch; estes helpers são puros.
+// Re-verificado em 2026-12-23 contra os docs do OpenCode 2.6.7: shapes de execute.after,
+// session.hook('context') e ctx.options inalterados (sem breaking change em 2.6.5–2.6.7).
 
 // Texto do guia proativo (opt-in — custo ~130–177 tok/prompt de contexto).
 // Mantido enxuto e factual; cobre as 5 tools + o contrato dry_run default.

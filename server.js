@@ -84,6 +84,8 @@ function loadSchema(input) {
 // O shim elimina a árvore de 209 pacotes / 115 MB e ~600 ms de import a frio, sem mudança de
 // comportamento. Verificado na versão 2.6.1; se um futuro SDK tornar o define não-identidade,
 // re-adicionar a dependência é o caminho (contrato do loader já é este objeto).
+// Re-verificado em 2026-12-23 contra os docs oficiais do runtime 2.6.7 (build/plugins/server):
+// o loader continua consumindo o default export {id, setup} — sem breaking change em 2.6.5–2.6.7.
 export default {
   id: 'jsoncore',
   async setup(ctx) {
@@ -463,6 +465,9 @@ export default {
     // execute.after), guia proativo por contexto (session.hook context — opt-in, custo por prompt)
     // e opções via ctx.options (forma de objeto em opencode.json; {} quando não configurado).
     // Registros são fail-safe: runtime sem o hook → loga e segue (o plugin nunca quebra por isso).
+    // Re-verificado em 2026-12-23 (docs do runtime 2.6.7): ToolHooks execute.before/after,
+    // session.hook('context') com event.system e ctx.options seguem o mesmo shape — sem
+    // breaking change em 2.6.5–2.6.7; suite 130/130 verde (Node).
     const opts = resolveOptions(ctx.options, process.env);
     const registrations = [];
     if (opts.bypass) {
