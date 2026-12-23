@@ -1,7 +1,4 @@
-<!-- Identity banner (hero image): save the generated image as assets/banner.png and
-     uncomment the two lines below to activate it above the title.
 <p align="center"><img src="assets/banner.png" alt="jsoncore — Surgical JSON Editing for AI Agents" width="100%"></p>
--->
 
 <h1 align="center">jsoncore — Surgical JSON Editing for AI Agents</h1>
 
