@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/banner.png" alt="jsoncore — Surgical JSON Editing for AI Agents" width="100%"></p>
+<p align="center"><img src="assets/banner.png" alt="jsoncore — Surgical JSON Editing for AI Agents" width="560"></p>
 
 <h1 align="center">jsoncore — Surgical JSON Editing for AI Agents</h1>
 
