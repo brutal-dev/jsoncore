@@ -1,0 +1,13 @@
+{
+  "name": "opencode-jsoncore-plugin",
+  "version": "1.6.1",
+  "description": "JSON-native surgical editing tools for OpenCode V2 (json_inspect, json_patch, json_undo, json_validate, json_query) — byte-preserving RFC 6902 patches on JSON/JSONC, schema-gated, per-file undo, read-only array query, optional write policy, bypass observability. Zero runtime dependencies.",
+  "type": "module",
+  "exports": {
+    ".": "./server.js"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "dependencies": {}
+}
