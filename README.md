@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/banner.png" alt="jsoncore" width="560"></p>
 
-<h1 align="center">Surgical JSON Editing for AI</h1>
+<h1 align="center">Surgical JSON Editing for AI Agents</h1>
 
 <p align="center">
   <a href="#structure"><img src="https://img.shields.io/badge/JavaScript-zero%20deps-f7df1e" alt="JavaScript: zero deps"></a>
