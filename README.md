@@ -12,6 +12,23 @@ validated, reversible, and auditable — with a built-in RFC 6902 engine (zero r
 dependencies — `Plugin.define` is an identity function, verified on SDK 2.6.1; the plugin does
 not load the SDK tree).
 
+## Why this project
+
+The decision to create JSONCore was based on the benefits of using schemas and `.json` files
+with speculative decoding (DFlash 2): structured, schema-gated JSON output is exactly what
+DFlash 2 drafts best — predictable structured content is where this technology pays off most.
+JSONCore was idealized to produce precisely that output: surgical JSON operations (RFC 6902)
+validated against schemas, instead of whole-file rewrites, extracting the maximum benefit from
+the inference engine.
+
+Measured on the test stack (Basalt + Qwen4-35B-A3B, RTX 5060 Ti/Blackwell): DFlash 2
+contributes ~3.4–3.7× decode throughput in the JSON regime, with 94–99% draft acceptance on
+structured JSON (vs ~39% in prose) — lossless. The layers are orthogonal: DFlash 2 is a decode
+speed technology (NVIDIA, adopted by Basalt; the plugin does not invoke it), while JSONCore's
+merit is not generating the file — tokens, fidelity, and safety. Full details in the technical
+report (§2): [EN](docs/papers/en/editing-without-rewriting-v2.0.md) ·
+[PT](docs/papers/pt/editar-sem-reescrever-v2.0.pdf).
+
 ## Tools
 
 | Tool | What it does |
@@ -45,42 +62,8 @@ the same cost) and files that are not JSON/JSONC.
 
 The numbers come from controlled measurements: paired heavy campaign (1.6.1 base, reps-3, h2h
 non-schema n=576 = 192 tasks × 3 rounds), 130 unit tests, differential parity (1,746 cases,
-zero divergences). Full details in the papers
-([Português](#português) · [English](#english), below).
-
-### Tabela comparativa (Português)
-
-**Baseline (uso geral) vs jsoncore** — edição cirúrgica de arquivos JSON por agentes de IA —
-comparação medida. Uso pessoal · dezembro de 2026 · base jsoncore 1.6.1.
-
-| Métrica | Baseline (uso geral) | jsoncore | Δ jsoncore (ganho/redução) |
-|---|---|---|---|
-| Taxa de sucesso (campanha pesada 1.6.1, h2h pareado n=576) | ≈95% | 99,5% | +4,5 pp |
-| Corrupção de arquivo | Risco na falha de geração (reescreve tudo, sem atomicidade) | Zero — escrita atômica + falha segura (arquivo intacto) | eliminada (risco → zero) |
-| Tokens de saída (completion, h2h n=576) | 1.617,7 tok (média) | 343,8 tok (média) | −78,7% h2h inclusivo; −84,0% estável (excl. caso degenerado) |
-| Tokens de entrada (prompt, h2h n=576) | 4.789,2 tok (média) | 4.068,8 tok (média) | −15% h2h (banda histórica 4,3–18,4%) |
-| Tempo por tarefa (wall) | 5,7 s | 2,5 s | −56% (−3,2 s) |
-| Fidelidade byte a byte (JSONC) | Reescreve/paráfraseia tudo | 100% do texto intocado preservado | +100 pp (preservação total) |
-| Desfazer (undo) | Nenhum | Histórico por arquivo (cap 10) | novo (nenhum → histórico) |
-| Pointers malformados | Corrupção silenciosa | Rejeição + sugestão acionável + arquivo intacto | eliminada (corrupção → rejeição segura) |
-| Observabilidade | Nenhuma | `json_query` (where/fields), `write_policy`, auditoria de bypass, guia | nova (nenhuma → completa) |
-| Custo fixo de prompt (conversas que não usam o motor) | 0 | +1.213 tok/requisição (canônico; 1.479 real Basalt) — honesto | +1.213 tok/req (custo) |
-| Footprint do plugin | nenhuma dependência (sem plugin) | ~105 KB runtime, zero dependências externas | zero dependências |
-
-**A economia escala com o tamanho do arquivo** (completion tokens médios por tarefa, baseline →
-jsoncore; comparação justa sem schema):
-
-| Tamanho do arquivo | Baseline (ctok) | jsoncore (ctok) | Redução |
-|---|---|---|---|
-| Pequeno | 593,1 | 242,9 | −59,0% |
-| Médio | 1.193,7 | 528,0 | −55,8% |
-| Grande | 2.385,4 | 261,0 | −89,1% |
-| XL | 8.535,1 | 275,3 | −96,8% |
-| Global (sem schema) | 1.617,7 | 343,8 | −78,7% |
-
-Ponto de equilíbrio: uma única edição média de arquivo paga o custo fixo (~5 requisições).
-
-### Comparison table (English)
+zero divergences). Full details in the papers (section below); the Portuguese version of this
+table lives in the [PT comparison paper](docs/papers/pt/comparativo-baseline-vs-jsoncore.pdf).
 
 **Baseline (general use) vs jsoncore** — surgical editing of JSON files by AI agents — measured
 comparison. Personal use · December 2026 · jsoncore 1.6.1 base.
