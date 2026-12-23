@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Baseline vs jsoncore — tabela comparativa</title>
+<style>
+  @page { size: A4; margin: 20mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Georgia, "Times New Roman", serif; font-size: 10.5pt; line-height: 1.5; color: #1a1a1a; margin: 0; }
+  h1 { font-size: 16pt; text-align: center; margin: 0 0 4px 0; line-height: 1.3; }
+  .subtitle { text-align: center; font-size: 10.5pt; color: #555; margin-bottom: 2px; }
+  .meta { text-align: center; font-size: 9pt; color: #777; margin-bottom: 16px; }
+  h2 { font-size: 12.5pt; margin: 18px 0 6px 0; padding-bottom: 3px; border-bottom: 1px solid #ccc; }
+  p { margin: 6px 0; text-align: justify; }
+  table { border-collapse: collapse; width: 100%; font-size: 9pt; margin: 8px 0; }
+  th, td { border: 1px solid #bbb; padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #efefec; }
+  tr { page-break-inside: avoid; }
+  .nota { font-size: 9pt; color: #666; }
+  ul { margin: 6px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  code { font-family: "Consolas", monospace; font-size: 9pt; background: #f0f0ee; padding: 0 3px; }
+</style>
+</head>
+<body>
+
+<h1>Baseline (uso geral) vs jsoncore<br>tabela comparativa</h1>
+<div class="subtitle">Edição cirúrgica de arquivos JSON por agentes de IA — comparação medida</div>
+<div class="meta">Uso pessoal &middot; dezembro de 2026 &middot; base jsoncore 1.6.1</div>
+
+<p>Este documento compara o <b>uso geral</b> de edição de JSON — o agente lê o arquivo inteiro e o reescreve inteiro a cada mudança (o "baseline") — com o <b>jsoncore</b> (edição cirúrgica: o agente emite pequenas operações e um motor dedicado as aplica no ponto exato do texto). Os números vêm de medições controladas (campanha pesada pareada, testes unitários, paridade diferencial). A stack de inferência (Basalt / DFlash 2 / Blackwell) está descrita no final, <b>claramente separada</b> — ela pertence ao engine/hardware, não ao jsoncore.</p>
+
+<h2>Tabela comparativa</h2>
+<table>
+<tr><th>Métrica</th><th>Baseline (uso geral)</th><th>jsoncore</th><th>Δ jsoncore (ganho/redução)</th></tr>
+<tr><td>Taxa de sucesso (campanha pesada 1.6.1, h2h pareado n=576)</td><td>≈95%</td><td><b>99,5%</b></td><td><b>+4,5 pp</b></td></tr>
+<tr><td>Corrupção de arquivo</td><td>Risco na falha de geração (reescreve tudo, sem atomicidade)</td><td><b>Zero</b> — escrita atômica + falha segura (arquivo intacto)</td><td><b>eliminada</b> (risco → zero)</td></tr>
+<tr><td>Tokens de saída (completion, h2h n=576)</td><td><b>1.617,7 tok</b> (média)</td><td><b>343,8 tok</b> (média)</td><td><b>−78,7%</b> h2h inclusivo; <b>−84,0%</b> estável (excl. caso degenerado)</td></tr>
+<tr><td>Tokens de entrada (prompt, h2h n=576)</td><td><b>4.789,2 tok</b> (média)</td><td><b>4.068,8 tok</b> (média)</td><td><b>−15%</b> h2h (banda histórica 4,3–18,4%)</td></tr>
+<tr><td>Tempo por tarefa (wall)</td><td>5,7 s</td><td><b>2,5 s</b></td><td><b>−56%</b> (−3,2 s)</td></tr>
+<tr><td>Fidelidade byte a byte (JSONC)</td><td>Reescreve/paráfraseia tudo</td><td><b>100%</b> do texto intocado preservado</td><td><b>+100 pp</b> (preservação total)</td></tr>
+<tr><td>Desfazer (undo)</td><td>Nenhum</td><td>Histórico por arquivo (cap 10)</td><td>novo (nenhum → histórico)</td></tr>
+<tr><td>Pointers malformados</td><td>Corrompimento silencioso</td><td>Rejeição + sugestão acionável + arquivo intacto</td><td><b>eliminada</b> (corrupção → rejeição segura)</td></tr>
+<tr><td>Observabilidade</td><td>Nenhuma</td><td><code>json_query</code> (where/fields), <code>write_policy</code>, auditoria de bypass, guia</td><td>nova (nenhuma → completa)</td></tr>
+<tr><td>Custo fixo de prompt (conversas que não usam o motor)</td><td>0</td><td>+1.213 tok/requisição (canônico; 1.479 real Basalt) — honesto</td><td>+1.213 tok/req (custo)</td></tr>
+<tr><td>Footprint do plugin</td><td>nenhuma dependência (sem plugin)</td><td>~105 KB runtime, zero dependências externas</td><td>zero dependências</td></tr>
+</table>
+
+<p class="nota"><b>Proveniência:</b> os números pesados vêm da campanha canônica da base <b>atual 1.6.1</b> (3 rodadas pareadas, reps-3; h2h não-schema n=576 = 192 tarefas × 3); o caminho normal do engine permanece inalterado (paridade diferencial 1.746/0). A redução de completion tem duas leituras: <b>−78,7% inclusivo</b> e <b>−84,0% estável</b> (exclui um único caso de degeneração de geração — falha segura, arquivo intacto). A economia de prompt é altamente variável entre rodadas (banda 4,3–18,4%). Ponto de equilíbrio: uma única edição média de arquivo paga o custo fixo (~5 requisições).</p>
+
+<h2>Stack de inferência (Basalt / DFlash 2 / Blackwell) — contexto e sinergia medida</h2>
+<div style="background:#f4f6f8; border-left:4px solid #6a8bad; padding:10px 14px; margin:12px 0;">
+<p><b>Importante:</b> esta seção descreve a stack sobre a qual o jsoncore roda — recursos do <b>Basalt</b> (engine de inferência) e do <b>hardware</b> (GPU). Os fatos abaixo vêm da doc do próprio Basalt (changelogs 0.1.0 / 0.3.3 / 0.4.0 + model file do Qwen4-35B-A3B) e de <b>medições feitas diretamente neste stack</b> (RTX 5060 Ti — arquitetura Blackwell, Basalt 0.8.0, pack Qwen4-35B-A3B STQ, dezembro de 2026).</p>
+<ul>
+<li><b>jsoncore</b> é um plugin de tools em <b>JavaScript puro (zero dependências)</b>, na camada de ferramenta/agente dentro do OpenCode. Não toca inferência nem GPU.</li>
+<li>O modelo é servido pelo <b>Basalt</b>. A doc do Basalt descreve o Qwen4-35B-A3B como <i>"runs on one Blackwell GPU"</i> — <b>Blackwell</b> é a arquitetura de <b>GPU da NVIDIA</b> (camada de hardware); a máquina destes testes é uma RTX 5060 Ti (Blackwell).</li>
+<li>O <b>DFlash 2</b> é a decodificação especulativa (<i>block drafter</i>) do <b>Basalt</b> — o pack do Qwen4-35B-A3B traz o drafter DFlash 2 (RadixArk) e o drafter MTP embutido. É <b>lossless</b>: a doc (0.4.0) diz que <i>"greedy output with drafting is <b>bitwise</b> plain greedy"</i> — a saída é <b>idêntica bit a bit</b> à decodificação normal; melhora apenas a <b>velocidade</b>, não qualidade/validade. <b>Verificado ativo por padrão nesta configuração</b> (sem qualquer flag): as métricas mostram <code>spec=8</code>, e o start carrega o draft head (<i>dflash2: 40282 tokens listados + 1024 linhas de contexto</i>); em GPU única com pack que tem as seções MTP e DFlash 2, o default do Basalt é <code>dmtp</code> (o MTP rascunha o primeiro token e o bloco DFlash 2 rascunha o resto). Todas as requisições são drafted.</li>
+<li><b>O ganho é maior em conteúdo estrutural — medido, não só documentado:</b> a draft policy do Basalt é adaptativa (doc 0.3.3: <i>"structured output runs windows of 6 and prose keeps windows of 1 to 3"</i>; o bloco do DFlash 2 é de 8 linhas, com alargamento adaptativo — 0.4.0). <b>Medido neste stack</b> (temp 0, thinking off, rodada única): <b>JSON via schema: 254.3 tok/s, aceitação 67%, draft length 3.9</b> vs <b>prosa aberta: 126.0 tok/s, aceitação 39%, length 1.7</b> → <b>2,0× de throughput e +28pp de aceitação</b>. Com thinking on, JSON: 207.3 tok/s, aceitação 63%, length 3.0.</li>
+<li><b>Gramática + especulativo convivem — comprovado empiricamente aqui:</b> a gramática (GBNF + JSON schema + tool calls) é aplicada por padrão em cada verify window (doc 0.1.0). Teste ao vivo: um schema com <code>additionalProperties: false</code> <b>bloqueou</b> um campo pedido por instrução contraditória (máscara forçada), e um valor de enum aleatório forçado apareceu na saída. Não há o "conflito com json_schema no modo especulativo" de outros backends. A garantia de validade do arquivo no jsoncore permanece na <b>camada dele</b> (validação RFC 6902 + schema gate + escrita atômica + falha segura com arquivo intacto), independente da gramática da inferência.</li>
+<li><b>Sinergia com o jsoncore (a rationale do design):</b> o jsoncore foi pensado para comunicação estruturada em JSON com o modelo (tool calls / operações cirúrgicas) — exatamente o regime em que a drafting adaptativa rende mais. A complementaridade é multiplicativa: o jsoncore <b>reduz os tokens</b> que o modelo precisa gerar (−79–84% de completion; o motor cirúrgico preserva o resto byte a byte), e o DFlash 2 <b>acelera os tokens estruturais</b> que ainda são gerados (2,0× medido). Ditado uma vez, como arquitetura: o DFlash 2 é recurso do Basalt (camada ortogonal — o plugin não o invoca), e o ganho próprio do jsoncore (não gerar o arquivo) é de outra natureza; os dois se multiplicam, não competem.</li>
+<li><b>Nota operacional</b> (JSON via schema na API): uma rodada inicial mediu truncamento do JSON com reasoning default (budget de thinking consumindo o <code>max_tokens</code>); nas baterias posteriores (n≥10 por célula) o Basalt reservou <i>answer-room</i> automático e o JSON saiu <b>completo em 100%</b> com thinking on. Para chamadas mecânicas de schema, <code>reasoning_effort: "none"</code> permanece o regime <b>mais rápido medido</b> (sem tokens de thinking) — ver o guia de regime abaixo.</li>
+</ul>
+<p class="nota"><b>Veredito:</b> a ideia de que o jsoncore foi pensado para extrair o potencial do DFlash 2 na comunicação JSON é <b>sustentada pelas medições neste stack</b>: conteúdo estrutural é exatamente onde o drafting rende mais (2,0× de throughput; aceitação 67% vs 39%), e a gramática do schema é reforçada sem conflitar com a decodificação especulativa. Por isso a tabela comparativa não traz DFlash 2/Blackwell como diferenciais: ambos os braços usam a <b>mesma</b> stack de inferência; o que a comparação isola é o <b>método de edição</b> (reescrever tudo vs. cirurgia).</p>
+</div>
+
+<h2>Regime de inferência medido — guia de casos de uso</h2>
+<p class="nota">Medido em 4 baterias no sandbox (1.196 requisições no total: panorama 8 regimes × 25 seeds; esforço 96; agent-loop T5 200; T5-hard 200), stack RTX 5060 Ti + Basalt 0.8.0 + pack Qwen4-35B-A3B STQ, DFlash 2 ativo, temp 0. Regimes = schema {on, off} × thinking {none, low, high, max}.</p>
+<p><b>Quando o thinking se paga</b> (cruzando todas as baterias):</p>
+<table>
+<tr><th>Caso de uso (jsoncore)</th><th>Thinking necessário?</th><th>Evidência medida</th></tr>
+<tr><td>Ops mecânicas de instrução explícita (json_patch derivado de instrução clara)</td><td><b>Não</b> — off melhor</td><td>T4: 1.0 com off (mais rápido: 0.65s, 328 tok/s); degrada com esforço (0.76–0.92)</td></tr>
+<tr><td>Edição planejada single-step (localizar campo + op + aritmética de 1 passo)</td><td><b>Não</b></td><td>T5: 1.0 nos 8 regimes; off mais rápido (0.65s)</td></tr>
+<tr><td>Agregação de categoria única / condicional simples / dobrar campos</td><td><b>Não</b></td><td>T5-hard (SUM/AGG/COND/DOUBLE_ALL): 1.0 mesmo com off</td></tr>
+<tr><td><b>Agregação multi-categoria</b> (somar 6–9 itens em 2 categorias)</td><td><b>Sim</b></td><td>T3: 0.8 off → 1.0 on (low basta)</td></tr>
+<tr><td><b>Localização de path sob dependência</b> (ler a → gravar b aninhado → remover a)</td><td><b>Sim (parcial)</b></td><td>T5-hard COPY_REMOVE: 0.6 off → 0.8 on; off perde o prefixo do container no JSON-Pointer (/b em vez de /cfg/b)</td></tr>
+</table>
+<p><b>Garantia de forma e velocidade</b>: o schema garante <b>desvio zero</b> na extração estruturada (T2: 0.0 com schema vs 1.0 sem — 25/25 desvios sem schema), <b>não desacelera</b> o decode (~280–330 tok/s com e sem schema), e o Basalt reserva <i>answer-room</i> automático (JSON completo com thinking on). O esforço escala o thinking (r_tok none 0 → low ~30 → high ~60 → max ~80); <code>low</code> é o ponto de menor diluição do DFlash 2 quando há raciocínio.</p>
+<p><b>Recomendação prática para o jsoncore</b>: chamadas <b>mecânicas</b> de schema (derivar ops de instrução clara, edição single-step) → <code>effort: none</code> (1.0 medido, mais rápido, forma garantida). Tarefas com <b>raciocínio encadeado</b> (agregação multi-categoria, dependências com path aninhado) → <code>effort: low</code> como sweet-spot; <code>high/max</code> só adicionam ganho marginal na localização sob dependência. O schema do <code>json_patch</code> deve manter <code>value</code> <b>permissivo</b> (achado: tipar <code>value</code> como <code>string</code> corrompe a saída numérica sob gramática — o jsoncore real já o trata como qualquer JSON).</p>
+<p class="nota"><b>Ressalvas</b>: n=25–250 por célula; não-determinismo mesmo em temp 0 (1 ponto divergiu da re-checagem); single-call (o modelo planeja + emite numa chamada — não é loop multi-turno com verificação); o sinal de COPY_REMOVE é direcional (n=5/tipo). Artefatos: <code>bateria-jsoncore/</code> (geradores, resultados brutos e relatórios das 4 baterias).</p>
+
+<p class="nota">Uso pessoal — não divulgado. Fonte editável (HTML) arquivada com os artefatos do projeto.</p>
+
+</body>
+</html>

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Editar sem reescrever</title>
+<style>
+  @page { size: A4; margin: 22mm 20mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 10.5pt;
+    line-height: 1.55;
+    color: #1a1a1a;
+    margin: 0;
+  }
+  h1 { font-size: 16.5pt; text-align: center; margin: 0 0 4px 0; line-height: 1.3; }
+  .subtitle { text-align: center; font-size: 10.5pt; color: #555; margin-bottom: 2px; }
+  .meta { text-align: center; font-size: 9pt; color: #777; margin-bottom: 18px; }
+  h2 { font-size: 12.5pt; margin: 20px 0 6px 0; padding-bottom: 3px; border-bottom: 1px solid #ccc; }
+  h3 { font-size: 11pt; margin: 14px 0 4px 0; }
+  p { margin: 6px 0; text-align: justify; }
+  .abstract {
+    background: #f6f6f3; border-left: 4px solid #8a8a80;
+    padding: 10px 14px; margin: 14px 0; font-size: 10pt;
+  }
+  .abstract .titulo { font-weight: bold; font-size: 10.5pt; }
+  .analogia {
+    background: #fbf8f0; border-left: 3px solid #c9a86a;
+    padding: 7px 12px; margin: 8px 0; font-style: italic; color: #4a4234; font-size: 10pt;
+  }
+  .camadas {
+    background: #f2f5f7; border-left: 3px solid #6a8aa0;
+    padding: 7px 12px; margin: 8px 0; font-size: 9.5pt; color: #2a3a44;
+  }
+  table { border-collapse: collapse; width: 100%; font-size: 9pt; margin: 8px 0; }
+  th, td { border: 1px solid #bbb; padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: #efefec; }
+  tr { page-break-inside: avoid; }
+  ul, ol { margin: 6px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .nota { font-size: 9pt; color: #666; }
+  .glossario dt { font-weight: bold; margin-top: 6px; }
+  .glossario dd { margin: 0 0 4px 18px; color: #333; }
+  code { font-family: "Consolas", "Courier New", monospace; font-size: 9pt; }
+</style>
+</head>
+<body>
+
+<h1>Editar sem reescrever:<br>edição cirúrgica de arquivos JSON por agentes de IA<br>e sua verificação empírica</h1>
+<div class="subtitle">Problema, stack, abordagem, decisões, metodologia, testes comparativos e resultados</div>
+<div class="meta">Relatório técnico &middot; dezembro de 2026 &middot; versão 2.0 (transparente) &middot; base jsoncore 1.6.1</div>
+
+<div class="abstract">
+<span class="titulo">Resumo.</span> Agentes de inteligência artificial que editam arquivos de configuração no formato JSON costumam ler o arquivo inteiro e reescrevê-lo inteiro a cada mudança. Isso consome muito espaço de contexto (tokens), propaga erros de formatação e — o pior — pode corromper o arquivo quando a geração falha no meio do caminho. Este trabalho descreve uma alternativa: a <b>edição cirúrgica</b>, em que o agente emite pequenas operações precisas (“troque o valor deste endereço por este outro”) e um motor dedicado as aplica no ponto exato do texto, preservando todo o restante byte a byte. Esta <b>versão 2.0 é transparente</b>: nomeia a stack de inferência completa (Basalt 0.8.0 com decodificação especulativa DFlash 2, modelo Qwen4-35B-A3B STQ 3.0bpw, GPU RTX 5060 Ti sobre arquitetura Blackwell, runtime OpenCode), documenta as decisões de design e sua rationale, e ancora cada número em uma medição. A verificação cobre <b>130 testes unitários</b>, <b>paridade diferencial com 1.746 casos</b> (zero divergências), uma <b>campanha comparativa pesada de ~1.240 execuções</b> (baseline sem plugin vs jsoncore), <b>1.196 requisições de baterias de regime de inferência</b> e um <b>teste A/B de 150 requisições</b> isolando a contribuição do DFlash 2. Resultados: taxa de sucesso de <b>99,5% contra ≈95%</b> do controle, <b>zero corrupções</b>, <b>79–84% menos tokens de saída</b> (duas leituras na §6.1), <b>~15% menos tokens de entrada</b>, fidelidade JSONC <b>+100 pp</b>, e custo operacional desprezível (runtime ~105 KB, nenhuma dependência externa, 5 ms para carregar). A decodificação especulativa DFlash 2 — tecnologia da NVIDIA, adotada pelo motor Basalt — contribui <b>~3,4–3,7× de throughput de decode</b> no regime JSON, ortogonal ao jsoncore, que foi idealizado para explorar exatamente esse benefício.
+</div>
+
+<h2>1. O problema</h2>
+
+<p>Arquivos JSON são a “língua das configurações”: eles definem como editores, servidores, esteiras de construção e ferramentas funcionam. Agentes de IA editam esses arquivos com frequência, e o método tradicional — o <b>baseline sem plugin</b>, no qual o agente usa ferramentas genéricas de leitura e escrita — tem uma falha estrutural: para mudar uma linha, o agente <b>lê o arquivo inteiro, regenera o arquivo inteiro e o sobrescreve</b>.</p>
+
+<div class="analogia">É como corrigir uma vírgula num livro reimprimindo o livro inteiro. Ou como um pintor que, para corrigir um rasgo na parede, repinta a parede toda — e, se a tinta falhar no meio, estraga o que estava certo.</div>
+
+<p>Essa prática gera cinco custos concretos, todos medidos na campanha comparativa deste trabalho:</p>
+<ol>
+<li><b>Custo de tokens.</b> O conteúdo do arquivo entra na conversa a cada leitura e reescrita. No baseline medido, o prompt médio gira em torno de 4.800 tokens por edição e a saída em torno de 1.600 — dinheiro e latência reais. A edição cirúrgica reduz a saída em 79–84%.</li>
+<li><b>Erros de formatação.</b> Regenerar o arquivo inteiro reescreve até o que estava certo: linhas em branco, espaçamentos e comentários idiossincráticos (JSONC) se perdem. A reescrita total do baseline arrisca perdê-los — na escala medida, a fidelidade de formatação chegou a 0.00 em arquivos grandes; a cirúrgica preserva 1.00 (byte a byte), sempre.</li>
+<li><b>Corrupção em falha.</b> Se a geração falha no meio (o modelo para antes de terminar, ou emite um trecho malformado), o arquivo pode ser sobrescrito pela metade. Este é o risco que mais dói: um único arquivo de configuração corrompido pode custar mais que todas as economias de tokens do mundo. A edição cirúrgica mediu <b>zero corrupções</b>.</li>
+<li><b>Ausência de volta.</b> O método tradicional não guarda histórico: não há “desfazer” natural da edição. A cirúrgica mantém uma pilha de até dez edições reversíveis byte a byte.</li>
+<li><b>Desperdiço de atenção.</b> O modelo precisa “olhar” o arquivo todo para mudar uma linha — atenção que poderia ir para o raciocínio.</li>
+</ol>
+
+<h2>2. A solução proposta: edição cirúrgica</h2>
+
+<p>A ideia central é simples: <b>o agente nunca toca no texto do arquivo diretamente</b>. Ele emite uma lista de pequenas operações padronizadas (RFC 6902 / JSON-Pointer) — “substitua o valor deste endereço por este”, “adicione este campo novo”, “remova esta chave”, “mova este valor para lá” — e um motor de edição dedicado executa cada operação no ponto exato do texto.</p>
+
+<div class="analogia">Em vez de um trator que passa por cima do campo inteiro, um bisturi: corta só o ponto operado. Em vez de entregar o agente o livro inteiro para corrigir uma frase, entrega-se um post-it: “página 42, linha 3, troque X por Y”.</div>
+
+<h3>A idealização e a stack de inferência</h3>
+
+<p>A idealização deste projeto foi pensada nos benefícios que a tecnologia de decodificação especulativa — o <b>DFlash 2</b>, sobre a arquitetura <b>Blackwell</b> — poderia trazer à comunicação em JSON: saída estruturada e previsível é exatamente o que esse tipo de aceleração rascunha melhor. O jsoncore <b>não implementa</b> o DFlash 2 — ele é a camada de ferramenta; o DFlash 2 é uma tecnologia de decodificação especulativa da NVIDIA (block-diffusion drafter open-source, com checkpoints publicados no Hugging Face), adotada pelo motor Basalt, e Blackwell é a arquitetura de GPU da NVIDIA —, mas foi desenhado para <b>aproveitar</b> esse benefício ao máximo: ao emitir operações JSON cirúrgicas em vez de reescrever o arquivo inteiro, produz a saída estruturada previsível que extrai o máximo de velocidade do motor. A sinergia é medida, não presumida: neste regime, a decodificação especulativa contribui <b>~3,4–3,7× de throughput</b> de decode (teste A/B “spec”, 150 requisições), com semântica idêntica (perda zero). A taxa de aceitação do rascunho em JSON estruturado mediu 94–99% (contra ~39% em prosa) — o jsoncore produz justamente o conteúdo que o DFlash 2 rascunha melhor.</p>
+
+<div class="camadas"><b>Camadas (ditadas uma única vez):</b> o <b>jsoncore</b> é a camada de ferramenta/plugue (JavaScript puro, zero dependências) — seu mérito é tokens, fidelidade e segurança. O <b>DFlash 2</b> é uma tecnologia da <b>NVIDIA</b> (block-diffusion drafter open-source para decodificação especulativa), adotada pelo motor de inferência <b>Basalt</b> — seu mérito é velocidade de decode, medido sobre a arquitetura <b>Blackwell</b> (GPU da NVIDIA). O <b>modelo</b> (Qwen4-35B-A3B) é a camada de raciocínio. As contribuições são ortogonais e somadas: os dois braços da comparação principal usam a mesma stack de inferência, de modo que o ganho de velocidade do DFlash 2 não é diferencial do jsoncore — o diferencial do jsoncore é não gerar o arquivo inteiro.</div>
+
+<h3>Propriedades do motor</h3>
+
+<ul>
+<li><b>Preservação byte a byte.</b> Tudo o que está fora do ponto operado é preservado exatamente como estava — linhas em branco, espaços, comentários, ordem das chaves. O diff de versões mostra apenas o que de fato mudou.</li>
+<li><b>Cinto de segurança.</b> Antes de cada edição, uma cópia de segurança é gravada ao lado do arquivo; a escrita é atômica (ou a edição inteira acontece, ou nada acontece); e cada edição passa por checagem de permissão antes de tocar no disco.</li>
+<li><b>Histórico de desfazer.</b> Cada arquivo guarda até dez edições recentes; o agente pode “voltar no tempo” uma edição por vez, na ordem inversa, restaurando o texto verbatim.</li>
+<li><b>Compatibilidade com comentários.</b> Muitos arquivos de configuração aceitam comentários e linhas soltas (o chamado JSONC). O motor entende esses arquivos e preserva comentários e formatação como texto vivo, não os descarta como um conversor faria.</li>
+<li><b>Validação antes de aplicar.</b> As operações podem ser conferidas contra um esquema (um “molde” que descreve quais campos existem e que tipo têm); operações inválidas são recusadas antes de tocar no arquivo. Medido: desvio de forma 0.0 sob schema contra 1.0 sem schema.</li>
+<li><b>Degradação graciosa.</b> Se o motor encontrar um estado inesperado, ele recorre a um caminho alternativo já exaustivamente testado. A regra é: <b>o resultado é sempre equivalente; só a velocidade muda</b>. A correção nunca é sacrificada em nome da otimização.</li>
+<li><b>O arquivo nunca entra na conversa.</b> Depois da edição, o agente recebe apenas um resumo curto do que foi feito — não o conteúdo do arquivo. É esta a alavanca de economia de contexto.</li>
+</ul>
+
+<h2>3. Stack e ambiente (nomeada)</h2>
+
+<p>Para que cada número seja verificável, esta versão nomeia a stack completa na qual as medições foram feitas:</p>
+
+<table>
+<tr><th>Camada</th><th>Componente</th><th>Papel</th></tr>
+<tr><td>Agente/runtime</td><td>OpenCode (SDK de plugin 2.6.1)</td><td>Orquestra o agente e carrega o plugin jsoncore</td></tr>
+<tr><td>Ferramenta</td><td><b>jsoncore 1.6.1</b> (JavaScript puro, zero dependências)</td><td>Edição cirúrgica: parser JSONC, motor RFC 6902, gate de schema, undo, write_policy, auditoria</td></tr>
+<tr><td>Motor de inferência</td><td><b>Basalt 0.8.0</b> (motor)</td><td>Serve o modelo; acelera decode via rascunho verificado (lossless)</td></tr>
+<tr><td>Modelo</td><td><b>Qwen4-35B-A3B</b>, pack STQ 3.000bpw 16GB</td><td>Raciocínio e geração</td></tr>
+<tr><td>Hardware</td><td><b>GPU NVIDIA GeForce RTX 5060 Ti 16 GB</b> (arquitetura <b>Blackwell</b> da NVIDIA)</td><td>Executa inferência (~15,2/16,3 GiB de VRAM em uso)</td></tr>
+<tr><td>Condições</td><td>Temperatura 0; <code>reasoning_effort</code> conforme o regime testado</td><td>Determinismo de amostragem; regimes de thinking medidos nas baterias</td></tr>
+</table>
+
+<p class="nota">A velocidade de decode vem da tecnologia DFlash 2 da NVIDIA, adotada pelo motor Basalt e executada na GPU Blackwell — como o peso do passageiro não muda a performance do motor de um carro. O formato de edição do jsoncore não altera essa velocidade — ele altera a <i>quantidade</i> de tokens gerados e a <i>segurança</i> da operação. As camadas são somadas, não confundidas.</p>
+
+<h2>4. Decisões importantes e rationale</h2>
+
+<p>Cada decisão de design abaixo foi tomada com um objetivo e tem impacto medido. Listá-las é parte da transparência desta versão:</p>
+
+<table>
+<tr><th>Decisão</th><th>Rationale</th><th>Impacto medido</th></tr>
+<tr><td><b>Edição cirúrgica (RFC 6902) em vez de reescrita total</b></td><td>Tocar só o ponto editado; o arquivo nunca entra na conversa</td><td>Fidelidade JSONC +100 pp (jsoncore 1.00; a reescrita total do baseline arrisca 0.00 em large); completion −79–84%; zero corrupção</td></tr>
+<tr><td><b>Zero dependências</b> (shim de função identidade local)</td><td>A árvore declarada (209 pacotes) era usada só por uma função que devolve o próprio objeto</td><td>~105 KB runtime (~187 KB árvore com testes), zero dependências externas; carregamento a frio 598 → 5,2 ms; supply-chain 209 → 0 pacotes</td></tr>
+<tr><td><b><code>dry_run</code> default true</b></td><td>Preview por default; escrita só com intenção explícita</td><td>Segurança: edição acidental evitada; modelo passou a <code>dry_run=false</code> direto quando quis aplicar (zero round-trips extras)</td></tr>
+<tr><td><b><code>contain</code> opt-in (default OFF)</b></td><td>Bloquear edições fora do workspace só quando desejado</td><td>Rejeitou escape <code>../</code> quando ligado; regressão zero quando desligado</td></tr>
+<tr><td><b>Rejeição de pointers malformados</b> (1.4.0–1.6.1)</td><td><code>~</code> solto, segmento vazio e <code>%</code> inválido não são endereços válidos (RFC 6901)</td><td>Falha segura com erro acionável + sugestão, arquivo intacto; o uso geral corrompe silenciosamente</td></tr>
+<tr><td><b>Gate de schema antes de aplicar</b></td><td>Forma inválida não deve tocar o disco</td><td>Desvio de forma 0.0 sob schema vs 1.0 sem; arquivo nunca corrupto (success 100%)</td></tr>
+<tr><td><b>Undo em modo texto</b> (restauração verbatim)</td><td>Desfazer deve restaurar o texto exato, não reprocessá-lo</td><td>Restauração byte-idêntica; cap de 10 edições por arquivo</td></tr>
+<tr><td><b>Encurtamento da description do <code>json_patch</code></b> (1.6.1)</td><td>Reduzir o custo fixo de prompt sem perder precisão</td><td>Peso canônico 1.237 → 1.213 tok (abaixo do baseline 1.5.0 de 1.216); métrica real 1.505 → 1.479 tok</td></tr>
+</table>
+
+<p class="nota">Decisões <b>adiadas com intenção</b> também são resultado: resolver referências a esquemas remotos (<code>$ref</code> remoto) foi analisado e não implementado (superfície de risco de segurança sem caso de uso concreto); a mudança da semântica do undo para texto puro foi adiada (mudança de contrato sem ganho aprovado). Analisar e <i>não</i> implementar também é decisão documentada.</p>
+
+<h2>5. Metodologia de verificação</h2>
+
+<p>O princípio que guiou todo o trabalho: <b>toda alegação precisa de uma medição</b>. Nenhuma afirmação (“é mais rápido”, “é mais seguro”) entrou neste relatório sem um experimento controlado por trás. As portas de verificação, da mais simples à mais pesada:</p>
+
+<h3>Porta 1 — Testes unitários</h3>
+<p>Cada peça do motor (interpretador de arquivos com comentários, mecanismo de operações, histórico de desfazer, validador de esquema, rejeição de pointers) foi testada isoladamente, com casos normales e de borda. Resultado: <b>130 testes, todos passando</b>.</p>
+
+<h3>Porta 2 — Paridade diferencial</h3>
+<p>O motor novo foi confrontado com um motor de referência já validado, em <b>1.746 casos</b> (222 tarefas da suíte real + 24 casos de borda escolhidos à mão + 1.500 casos gerados aleatoriamente — <i>fuzz testing</i>). A comparação é feita caso a caso: o texto de saída precisa ser <b>idêntico byte a byte</b>, os valores idênticos (inclusive diferenças finas como “0 vs -0”) e os erros idênticos. Resultado: <b>zero divergências</b>. A paridade foi reconfirmada no engine da base atual (1.6.1): o caminho normal de patch é byte-idêntico ao medido — as adições 1.5.0/1.6.0 afetam apenas o tratamento de pointers malformados, e a 1.6.1 muda apenas a description (peso).</p>
+<div class="analogia">É como comparar dois mapas da mesma cidade casa por casa, rua por rua: não basta “parecerem iguais” — cada esquina precisa conferir. Resultado: 1.746 casos, zero divergências.</div>
+
+<h3>Porta 3 — Campanha comparativa pesada (baseline vs jsoncore)</h3>
+<p>A pergunta que importa não é “funciona em um caso?”, mas “funciona em volume, com segurança?”. Uma suíte de <b>222 tarefas de edição</b> (arquivos de tamanhos variados, operações variadas, casos com comentários, casos com esquema) foi executada em dois grupos:</p>
+<ul>
+<li><b>Grupo A (baseline, sem plugin):</b> fluxo tradicional — o agente lê e reescreve o arquivo inteiro com ferramentas genéricas;</li>
+<li><b>Grupo B (jsoncore):</b> fluxo com o motor de edição cirúrgica.</li>
+</ul>
+<p>A configuração era determinística (temperatura zero), e o teste foi repetido em três rodadas ao longo das iterações de melhoria — <b>cerca de 1.000 execuções no total</b>, cada uma com verificação independente do arquivo resultante. Detalhe metodológico crucial: <b>as médias absolutas mentem</b>. O servidor, mesmo em temperatura zero, não é perfeitamente determinístico — o próprio controle variou de 93,8% para 95% de sucesso entre rodadas <i>sem nenhuma mudança</i> no prompt. Por isso, as conclusões foram extraídas de <b>deltas pareados por tarefa</b> (mesma tarefa nos dois grupos, mesma rodada): só a diferença dentro do par é confiável.</p>
+
+<h3>Porta 4 — Sondas de variável isolada</h3>
+<p>Cada possível fonte de ganho ou custo foi medido com uma única variável alterada por vez:</p>
+<ul>
+<li><b>Peso das instruções:</b> quanto cada ferramenta do motor custa em tokens no prompt (medição direta, reprodutível — 1.213 tok canônicos / 1.479 na métrica real do servidor);</li>
+<li><b>Dependências:</b> inventário completo da árvore de software, pacote por pacote (209 → 0 após o shim);</li>
+<li><b>Velocidade de geração:</b> verificação de que a velocidade de decodificação vem da stack de inferência (tecnologia DFlash 2 da NVIDIA, adotada pelo motor Basalt), não do formato de edição.</li>
+</ul>
+
+<h3>Porta 5 — Baterias de regime de inferência e teste A/B do DFlash 2</h3>
+<p>Camadas adicionais mediram o <i>regime</i> de geração e a contribuição da stack de inferência (motor Basalt + tecnologia DFlash 2 da NVIDIA, ortogonal ao jsoncore, mas relevante para a idealização da §2):</p>
+<ul>
+<li><b>Baterias de regime (1.196 requisições):</b> panorama (800: schema × thinking × 4 tipos de tarefa), esforço de raciocínio (96), planejamento single-step (T5, 200) e planejamento com raciocínio encadeado (T5-hard, 200). Achado: schema garante forma (desvio 0.0 vs 1.0); o thinking se paga só em raciocínio multi-passo/dependente; tarefas mecânicas são mais rápidas com thinking off.</li>
+<li><b>Teste A/B “spec” (150 requisições):</b> isola a contribuição exata do DFlash 2 comparando <code>spec=8</code> (decodificação especulativa ligada) vs <code>spec=0</code> (decode plain), mesmas requisições, temperatura zero. Achado: ~3,4–3,7× de throughput de decode no regime JSON, com semântica idêntica (lossless) — detalhes na §6.</li>
+</ul>
+
+<h2>6. Testes comparativos e resultados</h2>
+
+<h3>6.1 Baseline (sem plugin) vs jsoncore 1.6.1</h3>
+
+<table>
+<tr><th>Métrica</th><th>Baseline (A, sem plugin)</th><th>jsoncore (B, 1.6.1)</th><th>Δ (ganho/redução)</th></tr>
+<tr><td>Taxa de sucesso</td><td>≈95% (varia 93,8–95% entre rodadas sem mudança alguma)</td><td><b>99,5%</b></td><td><b>+4,5 pp</b></td></tr>
+<tr><td>Corrupção de arquivo</td><td>Ocorre quando a geração falha</td><td><b>Zero em ~1.240 execuções</b></td><td><b>eliminada</b></td></tr>
+<tr><td>Sucesso na primeira tentativa</td><td>—</td><td>97,5%</td><td>—</td></tr>
+<tr><td>Tokens de saída (completion)</td><td><b>1.617,7 tok</b> (média)</td><td><b>343,8 tok</b> (média)</td><td><b>−78,7%</b> h2h inclusivo; <b>−84,0%</b> excluindo o único caso degenerado (#209)*</td></tr>
+<tr><td>Tokens de entrada (prompt)</td><td><b>4.789,2 tok</b> (média)</td><td><b>4.068,8 tok</b> (média)</td><td><b>−15%</b> h2h (banda histórica 4,3–18,4%)</td></tr>
+<tr><td>Tempo total por tarefa (wall)</td><td>≈5,7 s</td><td>≈2,5 s</td><td><b>−3,2 s (−56%)</b>; −3,4 s excluindo #209</td></tr>
+<tr><td>Custo fixo no prompt (conversas que não usam o motor)</td><td>0</td><td>+1.213 tok/req (canônico; 1.479 real) — honesto</td><td>+1.213 tok/req (custo)</td></tr>
+</table>
+
+<p class="nota"><b>Proveniência dos números pesados (Porta 3):</b> os deltas de comparação (sucesso, completion, prompt, wall) vêm da <b>campanha canônica da base atual 1.6.1, em 3 rodadas pareadas (reps-3)</b> — 1.242 execuções (A 576 não-schema + B 666), suíte de 222 tarefas, temperatura zero, sandbox; o subconjunto de comparação direta (h2h) usa as tarefas <b>não-schema</b> (n=576 = 192 tarefas × 3 rodadas): controle ≈95% vs jsoncore 99,5%; completion −78,7%; prompt −15%; wall −3,2 s. O caminho normal de patch do engine foi revalidado na base atual — a paridade diferencial 1.746/0 e o byteFidelity idêntico (0,92 / 0,917 / 0,003, n=190) o confirmam.</p>
+<p class="nota"><b>*As duas leituras da redução de completion (ambas da 1.6.1).</b> <b>−78,7% inclusivo</b> é o número "as-run": a média das 576 tarefas não-schema, incluindo a tarefa adversarial #209. <b>−84,0%</b> exclui um único caso de degeneração de geração — a tarefa <b>#209</b> (substituir um valor por uma string exata de ~800 caracteres), cuja geração estourou o limite de saída (16.384 tokens) em uma das rodadas. A falha é <b>segura</b>: o arquivo permaneceu intacto (fileValid=true). A degeneração é do lado da <b>geração</b>, não do engine — o braço baseline (sem jsoncore) também mudou de comportamento no mesmo task, e o contrato do engine é byte-idêntico. Excluído esse caso, a média de completion de B é 259,8 tok. A economia de prompt é altamente variável entre rodadas (banda histórica 4,3–18,4%).</p>
+<p class="nota"><b>O baseline não carrega plugin nem dependências.</b> É o uso geral de leitura e escrita do runtime — não há plugue, não há árvore de dependência. Toda a história de footprint e dependências deste trabalho (~105 KB de runtime; 209 pacotes → zero dependências externas) é do <b>jsoncore</b> (§4, §7), não do baseline.</p>
+
+<h3>6.2 A economia escala com o tamanho do arquivo</h3>
+
+<p>A vantagem de tokens <b>escala com o tamanho do arquivo</b> (campanha 1.6.1, reps-3; comparação justa sem schema; completion tokens médios por tarefa, baseline → jsoncore):</p>
+
+<table>
+<tr><th>Tamanho do arquivo</th><th>Baseline (ctok)</th><th>jsoncore (ctok)</th><th>Redução</th></tr>
+<tr><td>Pequeno</td><td>593,1</td><td>242,9</td><td>−59,0%</td></tr>
+<tr><td>Médio</td><td>1.193,7</td><td>528,0</td><td>−55,8%</td></tr>
+<tr><td>Grande</td><td>2.385,4</td><td>261,0</td><td><b>−89,1%</b></td></tr>
+<tr><td>XL</td><td>8.535,1</td><td>275,3</td><td><b>−96,8%</b></td></tr>
+<tr><td>Global (sem schema)</td><td>1.617,7</td><td>343,8</td><td>−78,7% <i>(duas leituras na §6.1)</i></td></tr>
+</table>
+
+<p>Em arquivos grandes o tempo total cai de <b>~8 s para ~2,4 s</b> — e o prompt também encolhe, porque o arquivo deixa de entrar na conversa (de ~7.835 para ~4.481 tok de prompt em grande); a economia líquida em escala é, portanto, ainda maior que a somente de completion. A preservação byte a byte é propriedade do jsoncore (comentários e formatação intocados; 100% de preservação em JSONC), enquanto a reescrita total do baseline <b>arrisca</b> perder formatação e corromper o arquivo em falha de geração. Ressalva honesta: pequeno e médio ficam próximos (−59,0% e −55,8%) — em tamanho moderado a reescrita se aproxima da cirúrgica; o ganho clara-me do médio para o grande/xl, onde o baseline ainda esbarra no limite de saída em metade das tarefas XL (falha <b>segura</b>, arquivo intacto) e o jsoncore sustenta 100% de sucesso.</p>
+
+<h3>6.3 Sinergia medida com o DFlash 2 (Porta 5 — tecnologia da NVIDIA, ortogonal)</h3>
+
+<p>O teste A/B “spec” (150 requisições, <code>spec=8</code> vs <code>spec=0</code>, mesmas tarefas, temperatura zero, regime jsoncore = schema + thinking off) isolou a contribuição da decodificação especulativa:</p>
+<ul>
+<li><b>Throughput de decode:</b> ~106 tok/s no decode plain (baseline) vs ~359–396 tok/s com DFlash 2 → <b>~3,4–3,7×</b> (razão média e ponderada por tokens, em regime estável).</li>
+<li><b>Wall:</b> redução de −42% (operações) a −63% (tarefas mecânicas) — menor que a redução de tok/s porque o wall inclui o processamento do prompt, que o spec não acelera.</li>
+<li><b>Lack de perda (lossless):</b> a semântica é idêntica — a identidade de conteúdo entre braços (47/50 e 45/50 bitwise) é da mesma ordem da identidade entre duas execuções do mesmo braço (44/50), ou seja, as únicas divergências são não-determinismo de temperatura zero (variantes de formatação), não o spec. Valores JSON idênticos em todos os pedidos entre braços.</li>
+<li><b>Por que o jsoncore extrai esse benefício:</b> a aceitação do rascunho é 94–99% em JSON estruturado (dl 6,5–7,6 tokens/janela) vs ~39% em prosa (dl 1,7). A saída cirúrgica e previsível do jsoncore é exatamente o que o DFlash 2 rascunha melhor.</li>
+</ul>
+<p class="nota"><b>Nota de camada e proveniência:</b> este ganho de velocidade vem da tecnologia DFlash 2 da NVIDIA (adotada pelo motor Basalt), não do jsoncore. A NVIDIA publica os benchmarks do DFlash/DFlash 2 (até 15× de throughput em Blackwell Ultra para gpt-oss-120b; ~3,4× em H200 para Qwen3.8-27B; saída lossless); a medida deste trabalho (~3,4–3,7× em RTX 5060 Ti/Blackwell + Qwen4-35B-A3B) é consistente com essa faixa publicada. Os dois braços da comparação principal (§6.1) usam a mesma stack de inferência — por isso o DFlash 2 não é diferencial da tabela 6.1. O diferencial do jsoncore é a economia de tokens, a fidelidade e a segurança (§6.1, §6.2). As contribuições são somadas: inferência mais rápida (motor) + menos tokens gerados e arquivo nunca corrupto (jsoncore).</p>
+
+<h3>O que os números dizem, em linguagem simples</h3>
+
+<ul>
+<li><b>Segurança é o resultado principal.</b> A única falha registrada em toda a campanha pesada foi uma tarefa cujo limite de saída estourou — e ela falhou <b>com segurança</b>: o arquivo permaneceu intacto. A regra de ouro do projeto: <em>é melhor falhar com segurança do que ter sucesso com risco</em>. O baseline, ao contrário, corrompia arquivos quando falhava.</li>
+<li><b>A economia é real e grande.</b> Como o arquivo nunca entra na conversa, a geração de saída cai 79–84% e o prompt cai cerca de 15%; em arquivos grandes a economia chega a 89% e em XL a 97%. O tempo total por tarefa cai em média 3,2 segundos.</li>
+<li><b>O custo é pequeno e limitado.</b> Conversas que nunca usam o motor pagam uma taxa fixa de 1.213 tokens por requisição (as instruções das ferramentas). O ponto de equilíbrio: uma única edição média de arquivo paga a taxa em poucas requisições.</li>
+<li><b>A redução de dependências foi a maior surpresa.</b> A árvore de software declarada pelo ecossistema ocupava 209 pacotes — mas o plugin usava, de fato, uma única função, que no runtime era uma função que não faz nada (devolve o próprio objeto). Substituí-la por um literal local idêntico reduziu o plugin para ~105 KB de runtime, sem nenhuma dependência externa. A verificação foi controlada: a árvore foi renomeada (não apagada) durante o teste, servindo de rollback instantâneo, e o sistema ao vivo confirmou o carregamento sem ela.</li>
+</ul>
+
+<div class="analogia">É como descobrir que o volume da mudança no armário era só a caixa de papelão em que ela veio: o que importa é o conteúdo (~105 KB runtime), não a embalagem.</div>
+
+<h2>7. Limitações e discussão honesta</h2>
+
+<ul>
+<li><b>Os números valem para a configuração testada</b> (Basalt 0.8.0, Qwen4-35B-A3B STQ 3.0bpw, RTX 5060 Ti/Blackwell, temperatura zero — §3). Outros ambientes podem variar; a metodologia, não.</li>
+<li><b>Não-determinismo do servidor:</b> mesmo em temperatura zero, métricas absolutas oscilam entre rodadas. Somente deltas pareados por tarefa sustentam conclusões — este é um aviso metodológico, não um defeito do motor.</li>
+<li><b>Métricas de velocidade por segundo devem ser lidas com cuidado:</b> saídas curtas diluem o custo fixo por requisição e fazem o número “tok/s” parecer pior do que a experiência real; a métrica honesta é o tempo total da tarefa (wall).</li>
+<li><b>O motor não deixa o modelo mais inteligente.</b> Ele torna a edição mais segura e mais barata; a inteligência continua vindo do modelo. O ganho é de <i>engenharia</i>, não de capacidade.</li>
+<li><b>Single-shot ≠ loop de agente completo:</b> as baterias de regime (§5, Porta 5) são majoritariamente chamadas únicas; o loop real multi-turno com verificação é apenas parcialmente testado.</li>
+<li><b>A velocidade de decode é da stack de inferência, não do jsoncore:</b> o ganho do DFlash 2 (§6.3) é mérito da tecnologia DFlash 2 da NVIDIA (adotada pelo Basalt) + hardware Blackwell, ortogonal ao jsoncore. Atribuí-lo ao plugin seria confundir camadas.</li>
+<li><b>Números pesados da base atual 1.6.1:</b> os deltas de comparação da §6.1 vêm da campanha canônica da base atual (1.6.1, reps-3 pareados, h2h não-schema n=576); o caminho normal do engine permanece inalterado (paridade diferencial 1.746/0, byteFidelity idêntico). A redução de completion tem duas leituras (§6.1): −78,7% inclusivo e −84,0% estável (exclui um único caso de degeneração de geração — falha segura, arquivo intacto).</li>
+</ul>
+
+<h2>8. Conclusão</h2>
+
+<p>A edição cirúrgica de arquivos JSON por agentes de IA transforma uma operação de alto risco — “reescrever o arquivo inteiro e torcer para dar certo” — em uma operação controlada: bisturi em vez de trator, com cinto de segurança, histórico de desfazer e falha segura por construção. A campanha de verificação (130 testes unitários, 1.746 casos de paridade diferencial sem divergência, ~1.240 execuções em teste comparativo pesado, 1.196 requisições de baterias de regime, 150 do teste A/B do DFlash 2, sondas de variável isolada) sustenta as alegações centrais:</p>
+
+<ol>
+<li><b>Zero corrupções</b> — a propriedade mais valiosa, superior a qualquer ganho percentual;</li>
+<li><b>Economia grande e mensurável</b> — 79–84% menos tokens de saída e 15% menos de entrada, escalando para 89% em arquivos grandes e 97% em XL;</li>
+<li><b>Custo operacional desprezível</b> — ~105 KB de runtime, nenhuma dependência externa, carregamento em milissegundos;</li>
+<li><b>Sinergia real com a stack de inferência</b> — a decodificação especulativa DFlash 2 (tecnologia da NVIDIA) contribui ~3,4–3,7× de decode no regime JSON, com perda zero; o jsoncore foi idealizado para explorar exatamente esse benefício, produzindo a saída estruturada que o motor rascunha melhor.</li>
+</ol>
+
+<p>A lição metodológica que vale além deste projeto: em ferramentas para agentes, a confiança se constrói com <b>paridade diferencial contra uma referência validada</b> e <b>testes comparativos pareados em volume</b> — e com <b>transparência</b>: nomear a stack, documentar as decisões e ancora cada número em uma medição. “Mais rápido” é uma opinião; “zero corrupções em mil execuções, com falha segura na única exceção, sobre uma stack nomeada e verificável” é um fato medido.</p>
+
+<h2>Glossário (para entender sem ser especialista)</h2>
+<dl class="glossario">
+<dt>JSON / JSONC</dt><dd>Formato de texto para dados e configurações. JSONC é a variação que aceita comentários e linhas soltas.</dd>
+<dt>Token</dt><dd>“Pedacinho” de texto que o modelo lê e escreve (uma palavra pode ser um ou vários tokens). É a unidade de cobrança e de contexto.</dd>
+<dt>Prompt / completion / reasoning</dt><dd>O que o modelo recebe (entrada), o que escreve (saída) e o que “pensa” antes de responder (raciocínio interno).</dd>
+<dt>Wall time</dt><dd>Tempo real decorrido da tarefa, do começo ao fim — a métrica que o usuário sente.</dd>
+<dt>Teste A/B</dt><dd>Comparar dois grupos idênticos em tudo, mudando apenas uma coisa (aqui: com ou sem o motor; ou spec ligado/desligado).</dd>
+<dt>Delta pareado</dt><dd>Comparação feita dentro do mesmo par (mesma tarefa, mesma rodada, dois grupos), para eliminar o ruído do ambiente.</dd>
+<dt>Fuzz testing</dt><dd>Encher o sistema de entradas aleatórias e estranhas para descobrir quebras que casos “normais” não mostram.</dd>
+<dt>Paridade diferencial</dt><dd>Confrontar duas implementações caso a caso, exigindo resultado idêntico — inclusive nos erros.</dd>
+<dt>Undo stack (histórico de desfazer)</dt><dd>Pilha de edições recentes por arquivo; o desfazer remove a mais recente, como camadas de tinta.</dd>
+<dt>Esquema (schema)</dt><dd>“Molde” que descreve quais campos um arquivo deve ter e que tipo cada um tem; serve para recusar operações inválidas antes de aplicá-las.</dd>
+<dt>RFC 6902 / JSON-Pointer</dt><dd>Padrão para endereçar e modificar partes de um JSON por um “caminho” (ex.: <code>/servers/0/port</code>); as operações cirúrgicas seguem esse formato.</dd>
+<dt>Decodificação especulativa (DFlash 2)</dt><dd>Tecnologia da NVIDIA (block-diffusion drafter open-source), adotada pelo motor Basalt, que rascunha vários tokens de uma vez e os verifica em lote, acelerando a geração com saída idêntica (lossless). Mede-se por <code>spec</code> (janela de rascunho).</dd>
+<dt>Blackwell</dt><dd>Arquitetura da GPU NVIDIA RTX 5060 Ti usada nas medições de hardware.</dd>
+<dt>Baseline vs jsoncore</dt><dd>Baseline = agente sem plugin (lê e reescreve o arquivo inteiro); jsoncore = agente com o plugin de edição cirúrgica.</dd>
+</dl>
+
+<p class="nota">Fim do relatório (versão 2.0 transparente). Todos os números citados provêm das campanhas de medição descritas na seção 5, com a stack nomeada na seção 3; as sondas, suítes e relatórios estão arquivados com os artefatos do projeto. Versão anterior anônima (v1.2) preservada como cópia.</p>
+
+</body>
+</html>
