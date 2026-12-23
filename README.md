@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/banner.png" alt="jsoncore — Surgical JSON Editing for AI Agents" width="560"></p>
+<p align="center"><img src="assets/banner.png" alt="jsoncore" width="560"></p>
 
-<h1 align="center">jsoncore — Surgical JSON Editing for AI Agents</h1>
+<h1 align="center">Surgical JSON Editing for AI</h1>
 
 <p align="center">
   <a href="#structure"><img src="https://img.shields.io/badge/JavaScript-zero%20deps-f7df1e" alt="JavaScript: zero deps"></a>
@@ -8,6 +8,7 @@
   <a href="#security"><img src="https://img.shields.io/badge/Atomic_Writes-safe-brightgreen" alt="Atomic writes: safe"></a>
   <a href="#case-study"><img src="https://img.shields.io/badge/Differential_Parity-1%2C746%2F0-4c1" alt="Differential parity: 1,746/0"></a>
   <a href="https://opencode.ai"><img src="https://img.shields.io/badge/OpenCode-Plugin-111827" alt="OpenCode plugin"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
 </p>
 
 <p align="center"><strong>A zero-dependency, byte-exact RFC 6902 patching engine that eliminates file corruption,<br>reduces output tokens by 79–84% (up to 96.8% on XL files), and runs in ~105 KB.</strong></p>
@@ -16,7 +17,7 @@
 |---|---|---|---|---|
 | vs ~95% baseline (n=576 paired) | ~1,240 executions · atomic writes + fail-safe | −89.1% large / −96.8% XL | preserves comments, spacing & key order | cold start: 598 ms → 5.2 ms |
 
-**Contents** — [Case study](#case-study) · [Measured results](#measured-results--comparison-table) · [Papers](#papers) · [Tools](#tools) · [Ideal use case](#ideal-use-case) · [Installation](#installation) · [Runtime hooks](#runtime-hooks-264-improvements) · [Security](#security) · [Known limitations](#known-limitations) · [Testing](#testing) · [Structure](#structure)
+**Contents** — [Case study](#case-study) · [Measured results](#measured-results--comparison-table) · [Papers](#papers) · [Tools](#tools) · [Ideal use case](#ideal-use-case) · [Installation](#installation) · [Runtime hooks](#runtime-hooks-264-improvements) · [Security](#security) · [Known limitations](#known-limitations) · [Testing](#testing) · [Structure](#structure) · [License](#license)
 
 ## Case study
 
@@ -142,8 +143,8 @@ the full documents:
 
 | Read | Document | Links |
 |---|---|---|
-| **Quick Read** — Executive Comparison Sheet | **Baseline vs jsoncore — comparison table** (measured comparison · December 2026 · jsoncore 1.6.1 base) | [EN (Markdown)](docs/papers/en/baseline-vs-jsoncore-comparison.md) · [PT (PDF)](docs/papers/pt/comparativo-baseline-vs-jsoncore.pdf) · [PT (HTML source)](docs/papers/pt/comparativo-baseline-vs-jsoncore.html) |
-| **Full Paper** — v2.0 (transparent) | **Editing Without Rewriting: Empirical Verification of Surgical JSON Editing** — problem, stack, approach, decisions, methodology, comparative tests, results | [EN (Markdown)](docs/papers/en/editing-without-rewriting-v2.0.md) · [PT (PDF)](docs/papers/pt/editar-sem-reescrever-v2.0.pdf) · [PT (HTML source)](docs/papers/pt/editar-sem-reescrever-v2.0.html) |
+| **Quick Read** — Executive Comparison Sheet | **Baseline vs jsoncore — comparison table** (measured comparison · December 2026 · jsoncore 1.6.1 base) | [EN (Markdown)](docs/papers/en/baseline-vs-jsoncore-comparison.md) · [EN (PDF)](docs/papers/en/baseline-vs-jsoncore-comparison.pdf) · [PT (PDF)](docs/papers/pt/comparativo-baseline-vs-jsoncore.pdf) · [PT (HTML source)](docs/papers/pt/comparativo-baseline-vs-jsoncore.html) |
+| **Full Paper** — v2.0 (transparent) | **Editing Without Rewriting: Empirical Verification of Surgical JSON Editing** — problem, stack, approach, decisions, methodology, comparative tests, results | [EN (Markdown)](docs/papers/en/editing-without-rewriting-v2.0.md) · [EN (PDF)](docs/papers/en/editing-without-rewriting-v2.0.pdf) · [PT (PDF)](docs/papers/pt/editar-sem-reescrever-v2.0.pdf) · [PT (HTML source)](docs/papers/pt/editar-sem-reescrever-v2.0.html) |
 
 ## Tools
 
@@ -326,3 +327,7 @@ translation; the PT-BR links are verified reference explanations.
 | RFC 6902 — JSON Patch (the 6 operations) | [datatracker.ietf.org/doc/html/rfc6902](https://datatracker.ietf.org/doc/html/rfc6902) | [learn.microsoft.com/pt-br — JsonPatch na API Web](https://learn.microsoft.com/pt-br/aspnet/core/web-api/jsonpatch) |
 | RFC 8259 / ECMA-404 — JSON (the data interchange format) | [datatracker.ietf.org/doc/html/rfc8259](https://datatracker.ietf.org/doc/html/rfc8259) | [json.org/json-pt.html](https://www.json.org/json-pt.html) |
 | JSON Schema draft 2020-12 (validation) | [json-schema.org/draft/2020-12](https://json-schema.org/draft/2020-12) | [lets00.github.io — validando arquivos JSON com JSON Schema](https://lets00.github.io/validando-arquivos-json-atraves-do-json-schema) |
+
+## License
+
+MIT — see [LICENSE](LICENSE).
